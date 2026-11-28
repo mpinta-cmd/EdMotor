@@ -161,7 +161,7 @@ internal fun OnlineStatisticsScreen(
                 }
             } else if (tab == StatisticsTab.SALES) {
                 item("sales-summary") { SalesSummary(data.sales) }
-                item("sales-chart") { SalesChart(data.sales.series, state.days) }
+                item("sales-chart-${state.days}") { SalesChart(data.sales.series, state.days) }
                 item("top-title") { StatisticsHeading("Repuestos más vendidos") }
                 if (data.sales.topProducts.isEmpty()) {
                     item("top-empty") { StatisticsEmpty("Aún no hay repuestos vendidos en este período.") }
@@ -436,7 +436,9 @@ private fun InventorySummary(inventory: OnlineInventoryStatistics) {
             )
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-            StockSummaryTile("Disponibles", inventory.availableCount, availableColors, Modifier.weight(1f))
+            StockSummaryTile(
+                "Stock normal", inventory.availableCount - inventory.lowStockCount, availableColors, Modifier.weight(1f)
+            )
             StockSummaryTile("Stock bajo", inventory.lowStockCount, colors.secondaryContainer to colors.onSecondaryContainer, Modifier.weight(1f))
             StockSummaryTile("Agotados", inventory.outOfStockCount, colors.errorContainer to colors.onErrorContainer, Modifier.weight(1f))
         }
