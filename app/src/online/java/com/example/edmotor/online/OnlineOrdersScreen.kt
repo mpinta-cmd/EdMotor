@@ -172,7 +172,7 @@ private fun OnlineCartLine(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                OnlineProductPhoto(vm, product?.imagePath, Modifier.size(68.dp))
+                OnlineProductPhoto(vm, product?.displayPhotoUrl, Modifier.size(68.dp))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     if (verifyingPurchase) {

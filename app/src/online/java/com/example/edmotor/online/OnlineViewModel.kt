@@ -37,7 +37,9 @@ class OnlineViewModel(private val app: Application) : AndroidViewModel(app) {
     private val cartStore = api?.let { OnlineCartStore(app, it.project) }
     private val catalogDatabase = Room.databaseBuilder(
         app, OnlineCatalogDatabase::class.java, "edmotor_online_catalog.db"
-    ).addMigrations(OnlineCatalogDatabase.MIGRATION_1_2, OnlineCatalogDatabase.MIGRATION_2_3).build()
+    ).addMigrations(
+        OnlineCatalogDatabase.MIGRATION_1_2, OnlineCatalogDatabase.MIGRATION_2_3, OnlineCatalogDatabase.MIGRATION_3_4
+    ).build()
     private val requests = Mutex()
     private var refreshJob: Job? = null
     private val imageMemory = object : LruCache<String, ByteArray>(16 * 1024 * 1024) {
@@ -104,6 +106,8 @@ class OnlineViewModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     fun clearMessage() = _state.update { it.copy(message = null) }
+
+    internal fun showExternalLinkError() = showMessage("No se pudo abrir la ficha del proveedor.", true)
 
     fun refresh() {
         if (api == null || _state.value.busy || refreshJob?.isActive == true) return
@@ -316,6 +320,15 @@ class OnlineViewModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     suspend fun loadProductImage(imagePath: String): ByteArray? {
+        if (imagePath.startsWith("https://")) {
+            imageMemory.get(imagePath)?.let { return it }
+            return try {
+                withContext(Dispatchers.IO) { SupplierCatalogPhotos.read(imagePath, MAX_IMAGE_BYTES) }
+                    ?.also { imageMemory.put(imagePath, it) }
+            } catch (_: IOException) {
+                null
+            }
+        }
         val id = imageId(imagePath) ?: return null
         val owner = liveSession?.takeIf { it.user.role == UserRole.WORKSHOP.name }
         val service = api?.service ?: return null

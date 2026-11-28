@@ -35,7 +35,10 @@ Owner = Annotated[dict, Depends(require_owner)]
 PositiveId = Annotated[int, Path(gt=0, le=MAX_BIGINT)]
 PositiveLong = Annotated[StrictInt, Field(gt=0, le=MAX_BIGINT)]
 
-_PRODUCT_FIELDS = "id, version, name, description, category, price_cop, promotion_price_cop, stock, image_id"
+_PRODUCT_FIELDS = (
+    "id, version, name, description, category, price_cop, promotion_price_cop, stock, image_id, "
+    "supplier_page_url, supplier_photo_url"
+)
 _ORDER_FIELDS = "id, status, client_name, total_cop, created_at, payment_method"
 _ORDER_ITEM_FIELDS = "order_id, product_id, product_name, quantity, unit_price_cop"
 _ORDER_REJECTED = {"EdMotor-Order-Result": "rejected"}
@@ -92,7 +95,7 @@ class OrderDecision(CommerceBody):
 
 
 def product_dto(row: dict, rating: dict | None = None) -> dict:
-    return {
+    product = {
         "id": row["id"], "version": row["version"], "name": row["name"],
         "description": row["description"], "category": row["category"],
         "priceCop": row["price_cop"], "promotionPriceCop": row["promotion_price_cop"],
@@ -101,6 +104,11 @@ def product_dto(row: dict, rating: dict | None = None) -> dict:
         "averageRating": rating["average_rating"] if rating else None,
         "ratingCount": rating["rating_count"] if rating else 0,
     }
+    if row["supplier_page_url"] is not None:
+        product["supplierPageUrl"] = row["supplier_page_url"]
+    if row["supplier_photo_url"] is not None:
+        product["supplierPhotoUrl"] = row["supplier_photo_url"]
+    return product
 
 
 def product_rating_totals(db: Connection, product_ids: list[int]) -> dict[int, dict]:

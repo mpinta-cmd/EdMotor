@@ -39,7 +39,9 @@ class OnlineCatalogMigrationTest {
             }
 
             val builder = Room.databaseBuilder(context, OnlineCatalogDatabase::class.java, name)
-                .addMigrations(OnlineCatalogDatabase.MIGRATION_1_2, OnlineCatalogDatabase.MIGRATION_2_3)
+                .addMigrations(
+                    OnlineCatalogDatabase.MIGRATION_1_2, OnlineCatalogDatabase.MIGRATION_2_3, OnlineCatalogDatabase.MIGRATION_3_4
+                )
             val database = builder.build()
             val rated = try {
                 val original = database.catalog().read("test").single()
@@ -47,7 +49,12 @@ class OnlineCatalogMigrationTest {
                 assertEquals(3, original.stock)
                 assertEquals(0L, original.ratingCount)
                 assertNull(original.averageRating)
-                val updated = original.copy(averageRating = 4.5, ratingCount = 2)
+                assertNull(original.supplierPhotoUrl)
+                val updated = original.copy(
+                    averageRating = 4.5, ratingCount = 2,
+                    supplierPageUrl = "https://filtroswilly.co/producto/referencia",
+                    supplierPhotoUrl = "https://filtroswilly.co/wp-content/uploads/filtro.jpg"
+                )
                 database.catalog().replace("test", listOf(updated))
                 assertNull(database.catalog().readSnapshot("unseen"))
                 database.catalog().replace("empty", emptyList())

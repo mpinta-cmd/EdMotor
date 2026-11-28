@@ -404,7 +404,7 @@ private fun OnlineProductCard(
             Box {
                 OnlineProductPhoto(
                     vm,
-                    product.imagePath,
+                    product.displayPhotoUrl,
                     Modifier.fillMaxWidth().aspectRatio(4f / 3f),
                     referenceDrawable = referenceCatalogImage(product.id)
                 )

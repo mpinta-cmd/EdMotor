@@ -83,8 +83,12 @@ data class OnlineProduct(
     val stock: Int,
     val imagePath: String?,
     val averageRating: Double? = null,
-    val ratingCount: Long = 0
-)
+    val ratingCount: Long = 0,
+    val supplierPageUrl: String? = null,
+    val supplierPhotoUrl: String? = null
+) {
+    internal val displayPhotoUrl: String? get() = imagePath ?: supplierPhotoUrl
+}
 
 data class OnlineRatingItem(
     val productId: Long,
@@ -264,15 +268,19 @@ internal data class OnlineProductCacheEntity(
     val stock: Int,
     val imagePath: String?,
     val averageRating: Double?,
-    @ColumnInfo(defaultValue = "0") val ratingCount: Long
+    @ColumnInfo(defaultValue = "0") val ratingCount: Long,
+    val supplierPageUrl: String? = null,
+    val supplierPhotoUrl: String? = null
 ) {
     fun toModel() = OnlineProduct(
-        id, version, name, description, category, priceCop, promotionPriceCop, stock, imagePath, averageRating, ratingCount
+        id, version, name, description, category, priceCop, promotionPriceCop, stock, imagePath, averageRating, ratingCount,
+        supplierPageUrl, supplierPhotoUrl
     )
 }
 
 internal fun OnlineProduct.toCache(project: String) = OnlineProductCacheEntity(
-    project, id, version, name, description, category, priceCop, promotionPriceCop, stock, imagePath, averageRating, ratingCount
+    project, id, version, name, description, category, priceCop, promotionPriceCop, stock, imagePath, averageRating, ratingCount,
+    supplierPageUrl, supplierPhotoUrl
 )
 
 @Entity(tableName = "online_catalog_empty_snapshots")
@@ -311,7 +319,7 @@ internal abstract class OnlineCatalogDao {
     }
 }
 
-@Database(entities = [OnlineProductCacheEntity::class, OnlineEmptyCatalogSnapshot::class], version = 3, exportSchema = false)
+@Database(entities = [OnlineProductCacheEntity::class, OnlineEmptyCatalogSnapshot::class], version = 4, exportSchema = false)
 internal abstract class OnlineCatalogDatabase : RoomDatabase() {
     abstract fun catalog(): OnlineCatalogDao
 
@@ -325,6 +333,12 @@ internal abstract class OnlineCatalogDatabase : RoomDatabase() {
         val MIGRATION_2_3 = object : Migration(2, 3) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("CREATE TABLE IF NOT EXISTS online_catalog_empty_snapshots (project TEXT NOT NULL PRIMARY KEY)")
+            }
+        }
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE online_catalog ADD COLUMN supplierPageUrl TEXT")
+                db.execSQL("ALTER TABLE online_catalog ADD COLUMN supplierPhotoUrl TEXT")
             }
         }
     }

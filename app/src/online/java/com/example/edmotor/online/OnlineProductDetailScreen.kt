@@ -43,6 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -66,6 +67,7 @@ internal fun OnlineProductDetailScreen(
     onOpenCart: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
+    val uriHandler = LocalUriHandler.current
     val workshop = state.user?.role == UserRole.WORKSHOP.name
     val quantity = state.cart[productId] ?: 0
     val cartCount = state.cart.values.sumOf { it.toLong() }
@@ -151,7 +153,7 @@ internal fun OnlineProductDetailScreen(
                 Box(Modifier.fillMaxWidth().heightIn(min = 240.dp)) {
                     OnlineProductPhoto(
                         vm,
-                        product.imagePath,
+                        product.displayPhotoUrl,
                         Modifier.matchParentSize().padding(12.dp)
                             .semantics { contentDescription = "Foto de ${product.name}" },
                         referenceDrawable = referenceCatalogImage(product.id)
@@ -197,7 +199,9 @@ internal fun OnlineProductDetailScreen(
             ) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        if (isReference) "PRECIO DE REFERENCIA" else "PRECIO DEL PRODUCTO",
+                        if (isReference || (product.supplierPageUrl != null && product.stock == 0)) {
+                            "PRECIO DE REFERENCIA"
+                        } else "PRECIO DEL PRODUCTO",
                         style = MaterialTheme.typography.labelMedium
                     )
                     OnlineProductPrice(product, prominent = true)
@@ -217,6 +221,15 @@ internal fun OnlineProductDetailScreen(
                         fontWeight = FontWeight.Bold
                     )
                     Text(product.description, color = colors.onSurfaceVariant)
+                    supplierProductPage(product.supplierPageUrl)?.let { supplierPage ->
+                        TextButton(onClick = {
+                            try {
+                                uriHandler.openUri(supplierPage.toString())
+                            } catch (_: IllegalArgumentException) {
+                                vm.showExternalLinkError()
+                            }
+                        }) { Text("Ver ficha y fotos del proveedor") }
+                    }
                     if (!isReference) {
                         HorizontalDivider(color = colors.outline)
                         Text(
