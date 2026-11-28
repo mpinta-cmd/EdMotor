@@ -1,5 +1,6 @@
 import os
 import secrets
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
@@ -103,6 +104,63 @@ def test_confirmed_odometer_is_scoped_and_can_be_corrected(garage):
     assert http.get(f"{PREFIX}/vehicles", headers=other).json() == []
 
 
+def test_preventive_baselines_are_scoped_and_preserve_workshop_history(garage):
+    http, owner = garage
+    client = _register(http, "cliente_preventivo")
+    other = _register(http, "otro_preventivo")
+    vehicle = _vehicle(http, client)
+    vehicle_path = f"{PREFIX}/vehicles/{vehicle['id']}"
+    catalogue_path = f"{PREFIX}/maintenance/baselines"
+    oil_path = f"{vehicle_path}/maintenance-baselines/OIL"
+    belt_path = f"{vehicle_path}/maintenance-baselines/TIMING_BELT"
+
+    workshop_response = http.post(f"{vehicle_path}/maintenance", headers=owner, json={
+        "requestId": str(uuid4()), "serviceType": "Cambio de aceite", "summary": "Servicio firmado por el taller",
+        "mileageKm": 122_000, "nextOilChangeKm": 129_000,
+    })
+    assert workshop_response.status_code == 201
+    workshop_report = workshop_response.json()
+
+    oil = {"currentMileageKm": 125_000, "lastMileageKm": 122_500, "nextMileageKm": 130_000}
+    belt = {"currentMileageKm": 126_000, "lastMileageKm": 99_500, "nextMileageKm": 150_000}
+    saved_plans = []
+    for path, service, body in ((oil_path, "OIL", oil), (belt_path, "TIMING_BELT", belt)):
+        response = http.put(path, headers=client, json=body)
+        assert response.status_code == 200
+        result = response.json()
+        assert result["vehicle"]["odometerKm"] == body["currentMileageKm"]
+        assert result["baseline"] == {
+            "vehicleId": vehicle["id"], "service": service, "lastMileageKm": body["lastMileageKm"],
+            "nextMileageKm": body["nextMileageKm"], "updatedAtMillis": result["vehicle"]["odometerUpdatedAtMillis"],
+        }
+        assert result["baseline"]["updatedAtMillis"] > 0
+        saved_plans.append(result["baseline"])
+
+    corrected = http.put(
+        oil_path, headers=client, json={**oil, "currentMileageKm": 125_500, "nextMileageKm": 131_000},
+    )
+    assert corrected.status_code == 200
+    saved_vehicle = corrected.json()["vehicle"]
+    saved_plans[0] = corrected.json()["baseline"]
+    assert saved_vehicle["odometerKm"] == 125_500
+    assert saved_plans[0]["nextMileageKm"] == 131_000
+
+    for headers, status in (({}, 401), (owner, 403), (other, 404)):
+        assert http.put(oil_path, headers=headers, json=oil).status_code == status
+    for invalid in (
+        {**oil, "currentMileageKm": 122_000},
+        {**oil, "currentMileageKm": 140_000, "nextMileageKm": oil["lastMileageKm"]},
+    ):
+        assert http.put(oil_path, headers=client, json=invalid).status_code == 422
+    assert http.get(catalogue_path).status_code == 401
+    assert http.get(catalogue_path, headers=client).json() == saved_plans
+    assert http.get(catalogue_path, headers=owner).json() == saved_plans
+    assert http.get(catalogue_path, headers=other).json() == []
+    assert http.get(f"{PREFIX}/vehicles", headers=client).json() == [saved_vehicle]
+    assert http.get(f"{PREFIX}/maintenance", headers=client).json() == [workshop_report]
+    assert http.get(f"{PREFIX}/maintenance", headers=other).json() == []
+
+
 def test_reports_preserve_thresholds_without_lowering_confirmed_odometer(garage):
     http, owner = garage
     client = _register(http, "cliente_servicio")
@@ -139,6 +197,8 @@ def test_reports_preserve_thresholds_without_lowering_confirmed_odometer(garage)
     })
     assert legacy.status_code == 201
     assert legacy.json()["mileageKm"] is None and legacy.json()["nextOilChangeKm"] is None
+    assert legacy.json()["parts"] == [] and legacy.json()["totalCostCop"] == 0
+    assert legacy.json()["deductInventory"] is False
 
     corrected = http.patch(odometer_path, headers=client, json={"odometerKm": 121_900})
     assert corrected.status_code == 200
@@ -227,3 +287,118 @@ def test_dated_direct_reports_alongside_appointment_history(garage):
     assert http.post(direct_path, headers=owner, json=without_date).status_code == 409
     assert http.get(f"{PREFIX}/maintenance", headers=client).json() == [report, appointment]
     assert http.get(f"{PREFIX}/vehicles", headers=client).json() == [latest_reading]
+
+
+def _catalog_product(http, owner, name, stock, *, promotion=None):
+    response = http.post(f"{PREFIX}/products", headers=owner, json={
+        "name": name, "description": "Repuesto para mantenimiento", "category": "Taller",
+        "priceCop": 20_000, "promotionPriceCop": promotion, "stock": stock,
+    })
+    assert response.status_code == 201
+    return response.json()
+
+
+def _catalog(http):
+    return {product["id"]: product for product in http.get(f"{PREFIX}/products").json()}
+
+
+def test_direct_reports_snapshot_costs_and_optionally_deduct_only_catalogue_stock(garage):
+    http, owner = garage
+    client = _register(http, "cliente_repuestos")
+    vehicle = _vehicle(http, client)
+    oil = _catalog_product(http, owner, "Aceite sintético", 3, promotion=16_000)
+    path = f"{PREFIX}/vehicles/{vehicle['id']}/maintenance"
+    body = {
+        "requestId": str(uuid4()), "serviceType": "Cambio de aceite", "summary": "Aceite y filtro",
+        "laborCostCop": 35_000, "parts": [
+            {"productId": oil["id"], "quantity": 2},
+            {"name": "Filtro aportado por el cliente", "quantity": 1, "unitPriceCop": 10_000},
+        ],
+    }
+    assert http.post(path, headers=client, json=body).status_code == 403
+    response = http.post(path, headers=owner, json=body)
+    assert response.status_code == 201
+    no_debit = response.json()
+    assert not no_debit["deductInventory"]
+    assert no_debit["partsCostCop"] == 42_000 and no_debit["totalCostCop"] == 77_000
+    assert _catalog(http)[oil["id"]]["stock"] == 3
+    assert _catalog(http)[oil["id"]]["version"] == oil["version"]
+
+    debit = {**body, "requestId": str(uuid4()), "deductInventory": True}
+    response = http.post(path, headers=owner, json=debit)
+    assert response.status_code == 201
+    report = response.json()
+    assert report["deductInventory"] and report["laborCostCop"] == 35_000
+    assert report["parts"] == [
+        {"productId": oil["id"], "name": "Aceite sintético", "quantity": 2, "unitPriceCop": 16_000},
+        {"productId": None, "name": "Filtro aportado por el cliente", "quantity": 1, "unitPriceCop": 10_000},
+    ]
+    current = _catalog(http)[oil["id"]]
+    assert current["stock"] == 1 and current["version"] == oil["version"] + 1
+    assert http.put(f"{PREFIX}/products/{oil['id']}", headers=owner, json={
+        "name": "Otro aceite", "description": oil["description"], "category": oil["category"],
+        "priceCop": 25_000, "stock": 0, "version": current["version"],
+    }).status_code == 200
+    assert http.post(path, headers=owner, json=debit).json() == report
+    assert http.post(path, headers=owner, json={**debit, "laborCostCop": 1}).status_code == 409
+    assert _catalog(http)[oil["id"]]["stock"] == 0
+    assert http.get(f"{PREFIX}/maintenance", headers=client).json() == [report, no_debit]
+
+
+def test_appointment_billing_failure_rolls_back_and_concurrent_retries_debit_once(garage):
+    http, owner = garage
+    client = _register(http, "cliente_stock")
+    vehicle = _vehicle(http, client)
+    oil = _catalog_product(http, owner, "Aceite lubricante", 2)
+    filter_product = _catalog_product(http, owner, "Filtro de aceite", 1)
+    appointment = _completed_appointment(vehicle, "Cambio de aceite")
+    path = f"{PREFIX}/appointments/{appointment}/maintenance"
+    valid = {"summary": "Cambio completo", "mileageKm": 60_000, "deductInventory": True, "parts": [
+        {"productId": oil["id"], "quantity": 2},
+        {"productId": filter_product["id"], "quantity": 1, "unitPriceCop": 0},
+    ]}
+    for invalid_parts in ([], [valid["parts"][0], valid["parts"][0]], [{"quantity": 1}]):
+        assert http.post(path, headers=owner, json={**valid, "parts": invalid_parts}).status_code == 422
+    assert http.post(path, headers=owner, json={**valid, "laborCostCop": 2**63 - 1}).status_code == 422
+    invalid_stock = {**valid, "parts": [valid["parts"][0], {"productId": filter_product["id"], "quantity": 2}]}
+    assert http.post(path, headers=owner, json=invalid_stock).status_code == 409
+    assert _catalog(http)[oil["id"]]["stock"] == 2
+    assert _catalog(http)[oil["id"]]["version"] == oil["version"]
+    assert http.get(f"{PREFIX}/maintenance", headers=client).json() == []
+    assert http.get(f"{PREFIX}/vehicles", headers=client).json()[0]["odometerKm"] is None
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        attempts = [pool.submit(http.post, path, headers=owner, json=valid) for _ in range(2)]
+        first, second = [attempt.result(timeout=20) for attempt in attempts]
+    assert first.status_code == second.status_code == 201
+    assert first.json() == second.json()
+    assert first.json()["totalCostCop"] == 40_000
+    inventory = _catalog(http)
+    for product in (oil, filter_product):
+        assert inventory[product["id"]]["stock"] == 0
+        assert inventory[product["id"]]["version"] == product["version"] + 1
+    assert http.get(f"{PREFIX}/maintenance", headers=client).json() == [first.json()]
+    assert http.get(f"{PREFIX}/vehicles", headers=client).json()[0]["odometerKm"] == 60_000
+
+
+def test_report_and_checkout_compete_for_the_same_stock(garage):
+    http, owner = garage
+    client = _register(http, "cliente_compra_stock")
+    vehicle = _vehicle(http, client)
+    filter_product = _catalog_product(http, owner, "Último filtro", 1)
+    part = {"productId": filter_product["id"], "quantity": 1}
+    report = {
+        "requestId": str(uuid4()), "serviceType": "Cambio de aceite", "summary": "Cambio de filtro",
+        "deductInventory": True, "parts": [part],
+    }
+    order = {"requestId": str(uuid4()), "items": [part], "expectedTotalCop": filter_product["priceCop"]}
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        maintenance = pool.submit(http.post, f"{PREFIX}/vehicles/{vehicle['id']}/maintenance", headers=owner, json=report)
+        checkout = pool.submit(http.post, f"{PREFIX}/orders/checkout", headers=client, json=order)
+        results = [maintenance.result(timeout=20), checkout.result(timeout=20)]
+    assert sorted(response.status_code for response in results) == [201, 409]
+    current = _catalog(http)[filter_product["id"]]
+    assert current["stock"] == 0 and current["version"] == filter_product["version"] + 1
+    expected_reports = 1 if results[0].status_code == 201 else 0
+    assert len(http.get(f"{PREFIX}/maintenance", headers=client).json()) == expected_reports

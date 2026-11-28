@@ -68,12 +68,17 @@ import kotlinx.coroutines.isActive
 
 class OnlineActivity : ComponentActivity() {
     private var garageRequest by mutableIntStateOf(0)
+    private var confirmMileageVehicle by mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         handleGarageRequest(intent)
         enableEdgeToEdge()
-        setContent { EdMotorTheme { OnlineEdMotor(garageRequest = garageRequest) } }
+        setContent {
+            EdMotorTheme {
+                OnlineEdMotor(garageRequest, confirmMileageVehicle, onMileageRequestHandled = { confirmMileageVehicle = null })
+            }
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -84,13 +89,17 @@ class OnlineActivity : ComponentActivity() {
     private fun handleGarageRequest(intent: Intent) {
         if (intent.getBooleanExtra(MileageReminderNotifier.OPEN_GARAGE, false)) {
             intent.removeExtra(MileageReminderNotifier.OPEN_GARAGE)
+            confirmMileageVehicle = intent.getStringExtra(MileageReminderNotifier.CONFIRM_VEHICLE)
+            intent.removeExtra(MileageReminderNotifier.CONFIRM_VEHICLE)
             garageRequest++
         }
     }
 }
 
 @Composable
-private fun OnlineEdMotor(garageRequest: Int, vm: OnlineViewModel = viewModel()) {
+private fun OnlineEdMotor(
+    garageRequest: Int, confirmMileageVehicle: String?, onMileageRequestHandled: () -> Unit, vm: OnlineViewModel = viewModel()
+) {
     val state by vm.state.collectAsStateWithLifecycle()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(lifecycle) {
@@ -102,7 +111,7 @@ private fun OnlineEdMotor(garageRequest: Int, vm: OnlineViewModel = viewModel())
         }
     }
     SynchronizeOnlineMileage(vm, state)
-    OnlineWorkspace(vm, state, garageRequest)
+    OnlineWorkspace(vm, state, garageRequest, confirmMileageVehicle, onMileageRequestHandled)
 }
 
 private enum class AccessEntry(val reason: String? = null) {
@@ -114,7 +123,10 @@ private enum class AccessEntry(val reason: String? = null) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun OnlineWorkspace(vm: OnlineViewModel, state: OnlineState, garageRequest: Int) {
+private fun OnlineWorkspace(
+    vm: OnlineViewModel, state: OnlineState, garageRequest: Int,
+    confirmMileageVehicle: String?, onMileageRequestHandled: () -> Unit
+) {
     val user = state.user
     val workshop = user?.role == UserRole.WORKSHOP.name
     val client = user?.role == UserRole.CLIENT.name
@@ -403,6 +415,8 @@ private fun OnlineWorkspace(vm: OnlineViewModel, state: OnlineState, garageReque
                     ) else OnlineGarageScreen(
                         vm = vm,
                         state = state,
+                        mileageRequest = confirmMileageVehicle,
+                        onMileageRequestHandled = onMileageRequestHandled,
                         onOpenAppointment = { appointment ->
                             calendarDay = appointmentDateUtcMillis(
                                 appointment.scheduledAtMillis,

@@ -11,7 +11,8 @@ internal data class GpsTripFix(
     val longitude: Double,
     val accuracyMeters: Float,
     val elapsedMillis: Long,
-    val speedMetersPerSecond: Float? = null
+    val speedMetersPerSecond: Float? = null,
+    val speedAccuracyMetersPerSecond: Float? = null
 )
 
 internal class GpsTripDistance {
@@ -37,19 +38,27 @@ internal class GpsTripDistance {
         val stepAccuracy = (last.accuracyMeters + fix.accuracyMeters).toDouble()
         if (distanceBetween(last, fix) > MAX_SPEED_METERS_PER_SECOND * seconds + stepAccuracy) return null
 
+        lastFix = fix
+        // Break the segment at each stop or pedestrian-speed fix so a later drive cannot add it.
+        if (!last.indicatesDriving || !fix.indicatesDriving) {
+            anchor = fix
+            return 0.0
+        }
         val meters = distanceBetween(previous, fix)
         val accuracy = (previous.accuracyMeters + fix.accuracyMeters).toDouble()
-        lastFix = fix
-        if (meters < max(MIN_MOVEMENT_METERS, accuracy * 0.85) ||
-            (fix.indicatesRest && last.speedMetersPerSecond?.let { it >= MIN_SPEED_METERS_PER_SECOND } != true)
-        ) return 0.0
+        if (meters < max(MIN_MOVEMENT_METERS, accuracy * 0.85)) return 0.0
 
         anchor = fix
         return meters
     }
 
-    private val GpsTripFix.indicatesRest: Boolean
-        get() = speedMetersPerSecond?.let { it >= 0f && it < MIN_SPEED_METERS_PER_SECOND } == true
+    private val GpsTripFix.indicatesDriving: Boolean
+        get() {
+            val speed = speedMetersPerSecond ?: return false
+            val uncertainty = speedAccuracyMetersPerSecond ?: 0f
+            return uncertainty >= 0f && speed <= MAX_SPEED_METERS_PER_SECOND &&
+                speed - uncertainty >= MIN_DRIVING_SPEED_METERS_PER_SECOND
+        }
 
     private fun distanceBetween(from: GpsTripFix, to: GpsTripFix): Double {
         val latitude = Math.toRadians(to.latitude - from.latitude) / 2
@@ -67,6 +76,6 @@ internal class GpsTripDistance {
         const val MAX_FIX_GAP_MILLIS = 30_000L
         const val MAX_SPEED_METERS_PER_SECOND = 70.0
         const val MIN_MOVEMENT_METERS = 8.0
-        const val MIN_SPEED_METERS_PER_SECOND = 0.8f
+        const val MIN_DRIVING_SPEED_METERS_PER_SECOND = 4.5f
     }
 }

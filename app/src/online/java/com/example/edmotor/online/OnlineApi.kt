@@ -113,6 +113,17 @@ internal interface OnlineService {
         @Header("Authorization") auth: String, @Path("id") id: Long, @Body body: OnlineOdometerWrite
     ): OnlineVehicle
 
+    @GET("maintenance/baselines")
+    suspend fun maintenanceBaselines(@Header("Authorization") auth: String): List<OnlineVehicleBaseline>
+
+    @PUT("vehicles/{id}/maintenance-baselines/{service}")
+    suspend fun saveMaintenanceBaseline(
+        @Header("Authorization") auth: String,
+        @Path("id") id: Long,
+        @Path("service") service: String,
+        @Body body: OnlineBaselineWrite
+    ): OnlineBaselineResponse
+
     @GET("appointments")
     suspend fun appointments(@Header("Authorization") auth: String): List<OnlineAppointment>
 

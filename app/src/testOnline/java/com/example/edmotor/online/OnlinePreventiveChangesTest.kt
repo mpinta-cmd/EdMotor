@@ -47,4 +47,24 @@ class OnlinePreventiveChangesTest {
         assertEquals(recent, change.report)
         assertNull(change.target)
     }
+
+    @Test
+    fun manualChangesRemainSeparateAndDoNotReplaceWorkshopServiceAtAHigherOdometer() {
+        val report = OnlineMaintenance(
+            id = 1, appointmentId = null, vehicleId = 7, summary = "Cambio de aceite", mileageKm = 120_000,
+            createdAtMillis = 2_000, nextOilChangeKm = 125_000, serviceType = AppointmentServiceType.OIL_CHANGE
+        )
+        val olderOil = OnlineVehicleBaseline(7, "OIL", 110_000, 115_000, 3_000)
+        val belt = OnlineVehicleBaseline(7, "TIMING_BELT", 100_000, 160_000, 3_100)
+        val older = latestPreventiveChanges(listOf(report), emptyList(), listOf(olderOil, belt)).getValue(7)
+        assertEquals(125_000, older.single { it.service == PreventiveService.OIL }.target?.nextMileageKm)
+        assertEquals(160_000, older.single { it.service == PreventiveService.TIMING_BELT }.target?.nextMileageKm)
+
+        val newerOil = olderOil.copy(lastMileageKm = 125_000, nextMileageKm = 130_000, updatedAtMillis = 4_000)
+        val newer = latestPreventiveChanges(listOf(report), emptyList(), listOf(newerOil, belt)).getValue(7)
+            .single { it.service == PreventiveService.OIL }
+        assertEquals(newerOil, newer.baseline)
+        assertEquals(-4_000L, newer.target?.maintenanceId)
+        assertEquals(130_000, newer.target?.nextMileageKm)
+    }
 }

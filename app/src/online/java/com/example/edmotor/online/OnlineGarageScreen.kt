@@ -24,6 +24,7 @@ import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.ShoppingBag
 import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -67,6 +68,8 @@ import java.util.UUID
 internal fun OnlineGarageScreen(
     vm: OnlineViewModel,
     state: OnlineState,
+    mileageRequest: String?,
+    onMileageRequestHandled: () -> Unit,
     onOpenAppointment: (OnlineAppointment) -> Unit,
     onOpenOrders: () -> Unit
 ) {
@@ -74,8 +77,8 @@ internal fun OnlineGarageScreen(
     val isWorkshop = user.role == "WORKSHOP"
     val colors = MaterialTheme.colorScheme
     val vehiclesSync = state.syncStatus(OnlineResource.VEHICLES)
-    val preventiveChanges = remember(state.maintenance, state.appointments) {
-        latestPreventiveChanges(state.maintenance, state.appointments)
+    val preventiveChanges = remember(state.maintenance, state.appointments, state.maintenanceBaselines) {
+        latestPreventiveChanges(state.maintenance, state.appointments, state.maintenanceBaselines)
     }
     val visibleVehicles = remember(state.vehicles, user.id, isWorkshop) {
         state.vehicles.filter { isWorkshop || it.clientId == user.id }
@@ -89,11 +92,29 @@ internal fun OnlineGarageScreen(
     var showVehicleForm by rememberSaveable(user.id) { mutableStateOf(false) }
     var submittedVehicle by rememberSaveable(user.id) { mutableStateOf(false) }
     var historyVehicleId by rememberSaveable(user.id) { mutableStateOf<Long?>(null) }
+    var confirmVehicleId by rememberSaveable(user.id) { mutableStateOf<Long?>(null) }
     var directVehicleId by rememberSaveable(user.id) { mutableStateOf<Long?>(null) }
     var directRequestId by rememberSaveable(user.id) { mutableStateOf<String?>(null) }
     val historyVehicle = visibleVehicles.firstOrNull { it.id == historyVehicleId }
     val directVehicle = visibleVehicles.firstOrNull { isWorkshop && it.id == directVehicleId }
     val directResult = state.directMaintenanceResult?.takeIf { it.requestId == directRequestId }
+    val confirmVehicle = visibleVehicles.firstOrNull { !isWorkshop && it.id == confirmVehicleId }
+    val confirmationResult = state.odometerResult?.takeIf { it.vehicleId == confirmVehicleId }
+
+    LaunchedEffect(mileageRequest, vehiclesSync.loaded, isWorkshop, user.id, visibleVehicles) {
+        if (mileageRequest != null && (isWorkshop || vehiclesSync.loaded)) {
+            val profile = vm.onlineProfileScope(user.id)
+            confirmVehicleId = visibleVehicles.firstOrNull { !isWorkshop && it.mileageKey(profile) == mileageRequest }?.id
+            confirmVehicleId?.let(vm::clearOdometerResult)
+            onMileageRequestHandled()
+        }
+    }
+    LaunchedEffect(confirmationResult) {
+        if (confirmationResult != null && confirmationResult.error == null) {
+            vm.clearOdometerResult(confirmationResult.vehicleId)
+            confirmVehicleId = null
+        }
+    }
 
     fun finishDirectMaintenance() {
         directRequestId?.let(vm::clearDirectMaintenanceResult)
@@ -285,14 +306,16 @@ internal fun OnlineGarageScreen(
                     "${directVehicle.brand} ${directVehicle.model}", directVehicle.year.toString(), directVehicle.plate
                 ).filter(String::isNotBlank).joinToString(" · "),
                 initialServiceType = null,
+                inventoryProducts = state.products,
                 saving = state.busy,
                 message = directResult?.error,
                 onDismiss = ::finishDirectMaintenance,
-                onSave = { serviceType, summary, mileageKm, nextOilChangeKm, nextTimingBeltChangeKm ->
+                onSave = { serviceType, summary, mileageKm, nextOilChangeKm, nextTimingBeltChangeKm, billing ->
                     vm.recordDirectMaintenance(
                         directVehicle.id,
                         OnlineDirectMaintenanceWrite(
-                            requestId, serviceType, summary.trim(), mileageKm, nextOilChangeKm, nextTimingBeltChangeKm
+                            requestId, serviceType, summary.trim(), mileageKm, nextOilChangeKm, nextTimingBeltChangeKm,
+                            billing.laborCostCop, billing.deductInventory, billing.partsForApi()
                         )
                     )
                 }
@@ -303,6 +326,20 @@ internal fun OnlineGarageScreen(
         val reports = state.maintenance.filter { it.vehicleId == historyVehicle.id }
             .sortedByDescending { it.performedAtMillis ?: it.createdAtMillis }
         VehicleHistoryDialog(historyVehicle, reports, onDismiss = { historyVehicleId = null })
+    }
+    if (confirmVehicle != null) {
+        OnlineMileageConfirmationSheet(
+            vehicleLabel = "${confirmVehicle.brand} ${confirmVehicle.model}",
+            confirmedMileageKm = confirmVehicle.odometerKm,
+            estimatedMileageKm = null,
+            busy = state.busy,
+            errorMessage = confirmationResult?.error,
+            onConfirm = { vm.confirmOdometer(confirmVehicle.id, it) },
+            onDismiss = {
+                vm.clearOdometerResult(confirmVehicle.id)
+                confirmVehicleId = null
+            }
+        )
     }
 }
 
@@ -485,6 +522,25 @@ private fun VehicleHistoryDialog(
                                 }
                                 report.nextTimingBeltChangeKm?.let {
                                     Text("Próximo cambio de correa: $it km", style = MaterialTheme.typography.bodySmall)
+                                }
+                                val parts = report.parts.orEmpty()
+                                if (parts.isNotEmpty() || report.laborCostCop > 0L) {
+                                    HorizontalDivider()
+                                    Text("Mano de obra · ${onlinePrice(report.laborCostCop)}")
+                                    parts.forEach { part ->
+                                        Text(
+                                            "${part.quantity} × ${part.name} · ${onlinePrice(part.unitPriceCop)} por unidad",
+                                            style = MaterialTheme.typography.bodySmall
+                                        )
+                                    }
+                                    if (parts.isNotEmpty()) {
+                                        Text("Repuestos · ${onlinePrice(report.partsCostCop)}", style = MaterialTheme.typography.bodySmall)
+                                        Text(
+                                            if (report.deductInventory) "Existencias actualizadas" else "Existencias sin cambios",
+                                            style = MaterialTheme.typography.labelMedium
+                                        )
+                                    }
+                                    Text("Total · ${onlinePrice(report.totalCostCop)}", fontWeight = FontWeight.Bold)
                                 }
                             }
                         }

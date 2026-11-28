@@ -9,9 +9,20 @@ class GpsTripDistanceTest {
     @Test
     fun ignoresStationaryDriftAndAddsPlausibleMovement() {
         val distance = GpsTripDistance()
-        assertEquals(0.0, requireNotNull(distance.add(fix(0.0, 10_000L))), 0.0)
-        assertEquals(0.0, requireNotNull(distance.add(fix(0.00004, 15_000L))), 0.0)
-        assertEquals(16.7, requireNotNull(distance.add(fix(0.00015, 20_000L, speed = 2f))), 0.2)
+        assertEquals(0.0, requireNotNull(distance.add(fix(0.0, 10_000L, speed = 0f))), 0.0)
+        assertEquals(0.0, requireNotNull(distance.add(fix(0.00004, 15_000L, speed = 0f))), 0.0)
+        assertEquals(0.0, requireNotNull(distance.add(fix(0.00025, 20_000L))), 0.0)
+        assertEquals(33.4, requireNotNull(distance.add(fix(0.00055, 25_000L))), 0.2)
+    }
+
+    @Test
+    fun excludesWalkingAndUncertainSpeedWhenDrivingResumes() {
+        val distance = GpsTripDistance()
+        assertEquals(0.0, requireNotNull(distance.add(fix(0.0, 10_000L, speed = 1.5f))), 0.0)
+        assertEquals(0.0, requireNotNull(distance.add(fix(0.00010, 18_000L, speed = 1.5f))), 0.0)
+        assertEquals(0.0, requireNotNull(distance.add(fix(0.00043, 26_000L, speedUncertainty = 3f))), 0.0)
+        assertEquals(0.0, requireNotNull(distance.add(fix(0.00076, 34_000L, speedUncertainty = 1f))), 0.0)
+        assertEquals(48.9, requireNotNull(distance.add(fix(0.00120, 42_000L, speedUncertainty = 1f))), 0.2)
     }
 
     @Test
@@ -32,6 +43,8 @@ class GpsTripDistanceTest {
         assertEquals(22.2, requireNotNull(distance.add(fix(0.0002, 20_000L))), 0.2)
     }
 
-    private fun fix(longitude: Double, elapsed: Long, accuracy: Float = 5f, speed: Float? = null) =
-        GpsTripFix(0.0, longitude, accuracy, elapsed, speed)
+    private fun fix(
+        longitude: Double, elapsed: Long, accuracy: Float = 5f, speed: Float? = 6f,
+        speedUncertainty: Float? = null
+    ) = GpsTripFix(0.0, longitude, accuracy, elapsed, speed, speedUncertainty)
 }

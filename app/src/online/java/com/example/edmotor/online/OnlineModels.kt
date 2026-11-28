@@ -18,9 +18,10 @@ data class OnlineUser(val id: Long, val username: String, val displayName: Strin
 data class OnlineMessage(val text: String, val isError: Boolean)
 data class OnlineRatingError(val productId: Long, val text: String)
 data class OnlineOdometerResult(val vehicleId: Long, val error: String? = null)
+data class OnlineBaselineSaveResult(val vehicleId: Long, val service: String, val error: String? = null)
 data class OnlineDirectMaintenanceResult(val requestId: String, val error: String? = null)
 
-enum class OnlineResource { CATALOG, ORDERS, VEHICLES, APPOINTMENTS, MAINTENANCE, RATINGS }
+enum class OnlineResource { CATALOG, ORDERS, VEHICLES, APPOINTMENTS, MAINTENANCE, MAINTENANCE_BASELINES, RATINGS }
 
 enum class OnlineSessionResolution { RESTORING, UNAVAILABLE, RESOLVED }
 
@@ -51,6 +52,8 @@ data class OnlineState(
     val odometerResult: OnlineOdometerResult? = null,
     val appointments: List<OnlineAppointment> = emptyList(),
     val maintenance: List<OnlineMaintenance> = emptyList(),
+    val maintenanceBaselines: List<OnlineVehicleBaseline> = emptyList(),
+    val baselineSaveResult: OnlineBaselineSaveResult? = null,
     val directMaintenanceResult: OnlineDirectMaintenanceResult? = null,
     val sessionResolution: OnlineSessionResolution = OnlineSessionResolution.RESOLVED
 ) {
@@ -161,7 +164,22 @@ data class OnlineMaintenance(
     val nextOilChangeKm: Int? = null,
     val nextTimingBeltChangeKm: Int? = null,
     val serviceType: String? = null,
-    val performedAtMillis: Long? = null
+    val performedAtMillis: Long? = null,
+    val laborCostCop: Long = 0,
+    val deductInventory: Boolean = false,
+    val parts: List<OnlineMaintenancePart>? = null,
+    val partsCostCop: Long = 0,
+    val totalCostCop: Long = 0
+)
+
+data class OnlineMaintenancePart(val productId: Long?, val name: String, val quantity: Int, val unitPriceCop: Long)
+
+data class OnlineVehicleBaseline(
+    val vehicleId: Long,
+    val service: String,
+    val lastMileageKm: Int,
+    val nextMileageKm: Int,
+    val updatedAtMillis: Long
 )
 
 internal class OnlineCredentials(val username: String, val password: String)
@@ -186,6 +204,8 @@ internal data class OnlineOrderDecision(val status: String)
 internal data class OnlineRatingWrite(val stars: Int)
 internal data class OnlineVehicleWrite(val brand: String, val model: String, val year: Int, val plate: String)
 internal data class OnlineOdometerWrite(val odometerKm: Int)
+internal data class OnlineBaselineWrite(val currentMileageKm: Int, val lastMileageKm: Int, val nextMileageKm: Int)
+internal data class OnlineBaselineResponse(val vehicle: OnlineVehicle, val baseline: OnlineVehicleBaseline)
 internal data class OnlineAppointmentWrite(
     val requestId: String,
     val vehicleId: Long,
@@ -198,7 +218,10 @@ internal data class OnlineMaintenanceWrite(
     val summary: String,
     val mileageKm: Int?,
     val nextOilChangeKm: Int?,
-    val nextTimingBeltChangeKm: Int?
+    val nextTimingBeltChangeKm: Int?,
+    val laborCostCop: Long,
+    val deductInventory: Boolean,
+    val parts: List<OnlineMaintenancePartWrite>
 )
 
 internal data class OnlineDirectMaintenanceWrite(
@@ -207,8 +230,26 @@ internal data class OnlineDirectMaintenanceWrite(
     val summary: String,
     val mileageKm: Int?,
     val nextOilChangeKm: Int?,
-    val nextTimingBeltChangeKm: Int?
+    val nextTimingBeltChangeKm: Int?,
+    val laborCostCop: Long,
+    val deductInventory: Boolean,
+    val parts: List<OnlineMaintenancePartWrite>
 )
+
+internal data class OnlineMaintenancePartWrite(
+    val productId: Long?,
+    val name: String?,
+    val quantity: Int,
+    val unitPriceCop: Long?
+)
+
+internal fun OnlineMaintenanceBillingDraft.partsForApi() = parts.map { part ->
+    if (part.productId == null) {
+        OnlineMaintenancePartWrite(null, part.name, part.quantity, part.unitPriceCop)
+    } else {
+        OnlineMaintenancePartWrite(part.productId, null, part.quantity, part.unitPriceCop)
+    }
+}
 
 @Entity(tableName = "online_catalog", primaryKeys = ["project", "id"])
 internal data class OnlineProductCacheEntity(

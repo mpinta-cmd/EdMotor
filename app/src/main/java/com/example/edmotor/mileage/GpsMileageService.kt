@@ -22,62 +22,60 @@ import androidx.core.app.ServiceCompat
 internal class GpsMileageService : Service(), LocationListener {
     private val handler = Handler(Looper.getMainLooper())
     private var locationManager: LocationManager? = null
-    private var session: String? = null
+    private var session: GpsMileageSession? = null
     private var distance = GpsTripDistance()
     private var tripMeters = 0.0
     private var baseMeters = 0L
     private var startedAtMillis = 0L
-    private val onSignalTimeout = Runnable { session?.let(GpsMileageTracker::onSignalLost) }
+    private val onSignalTimeout = Runnable { session?.let { GpsMileageTracker.onSignalLost(it.id) } }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val requestedSession = intent?.getStringExtra(EXTRA_SESSION)
         if (intent?.action == ACTION_STOP) {
-            if (requestedSession != null && requestedSession == session) endTrip()
-            else if (session == null) stopSelf(startId)
-            return START_NOT_STICKY
+            return if (GpsMileageTracker.disableFromNotification(this, requestedSession)) START_NOT_STICKY
+            else keepExistingService(startId)
         }
 
-        val vehicleKey = intent?.getStringExtra(EXTRA_VEHICLE)
-        if (intent?.action != ACTION_START || requestedSession == null || vehicleKey == null ||
-            !GpsMileageTracker.isActive(requestedSession)
-        ) {
-            if (session == null) stopSelf(startId)
-            return START_NOT_STICKY
-        }
-        if (session == requestedSession) return START_NOT_STICKY
+        if (intent != null && (intent.action != ACTION_START || requestedSession == null)) return keepExistingService(startId)
+        val next = GpsMileageTracker.sessionForStart(this, requestedSession) ?: return keepExistingService(startId)
+        if (session == next) return START_STICKY
 
         stopLocationUpdates()
-        session = requestedSession
+        session = next
         distance = GpsTripDistance()
         tripMeters = 0.0
-        baseMeters = GpsMileageTracker.totalMeters(this, vehicleKey)
+        baseMeters = GpsMileageTracker.totalMeters(this, next.vehicleKey)
         startedAtMillis = SystemClock.elapsedRealtime()
+        if (!GpsMileageTracker.hasPrecisePermission(this)) {
+            endTracking("Activa la ubicación precisa para reanudar el seguimiento GPS.")
+            return START_NOT_STICKY
+        }
         try {
             ServiceCompat.startForeground(
-                this, NOTIFICATION_ID, tripNotification(requestedSession),
+                this, NOTIFICATION_ID, trackingNotification(next.id),
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
             )
             val manager = getSystemService(LocationManager::class.java)
             if (manager?.isProviderEnabled(LocationManager.GPS_PROVIDER) == true) {
                 locationManager = manager
-                manager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 5_000L, 0f, this, Looper.getMainLooper())
+                manager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 8_000L, 0f, this, Looper.getMainLooper())
             } else {
-                endTrip("Activa el GPS del celular y vuelve a iniciar el viaje.")
+                endTracking("Activa la ubicación del celular para reanudar el seguimiento.")
             }
         } catch (_: SecurityException) {
-            endTrip("Revisa el permiso de ubicación para iniciar el viaje.")
+            endTracking("Revisa el permiso de ubicación para reanudar el seguimiento GPS.")
         } catch (_: IllegalStateException) {
-            endTrip("Abre Mi Garaje para iniciar el viaje por GPS.")
+            endTracking("Vuelve a abrir EdMotor para reanudar el seguimiento GPS.")
         } catch (_: IllegalArgumentException) {
-            endTrip("El GPS no está disponible en este dispositivo.")
+            endTracking("El GPS no está disponible en este dispositivo.")
         }
-        return START_NOT_STICKY
+        return if (session == null) START_NOT_STICKY else START_STICKY
     }
 
     override fun onLocationChanged(location: Location) {
-        val currentSession = session ?: return
+        val currentSession = session?.id ?: return
         if (!GpsMileageTracker.isActive(currentSession)) return
         if (!location.hasAccuracy()) return
         val observedAt = location.elapsedRealtimeNanos / 1_000_000L
@@ -89,7 +87,10 @@ internal class GpsMileageService : Service(), LocationListener {
                 longitude = location.longitude,
                 accuracyMeters = location.accuracy,
                 elapsedMillis = observedAt,
-                speedMetersPerSecond = location.speed.takeIf { location.hasSpeed() }
+                speedMetersPerSecond = location.speed.takeIf { location.hasSpeed() },
+                speedAccuracyMetersPerSecond = if (Build.VERSION.SDK_INT >= 26 && location.hasSpeedAccuracy()) {
+                    location.speedAccuracyMetersPerSecond
+                } else null
             )
         ) ?: return
         tripMeters += traveled
@@ -98,11 +99,20 @@ internal class GpsMileageService : Service(), LocationListener {
         handler.postDelayed(onSignalTimeout, 25_000L)
     }
 
-    override fun onProviderEnabled(provider: String) = Unit
+    override fun onProviderEnabled(provider: String) {
+        if (provider == LocationManager.GPS_PROVIDER) {
+            startedAtMillis = SystemClock.elapsedRealtime()
+            session?.let { GpsMileageTracker.onSignalLost(it.id) }
+        }
+    }
 
     override fun onProviderDisabled(provider: String) {
         if (provider == LocationManager.GPS_PROVIDER) {
-            endTrip("El GPS se apagó. Cuando vuelvas a activarlo, inicia otro viaje desde Mi Garaje.")
+            handler.removeCallbacks(onSignalTimeout)
+            distance = GpsTripDistance()
+            session?.let {
+                GpsMileageTracker.onSignalLost(it.id, "El seguimiento se reanudará cuando actives la ubicación del celular.")
+            }
         }
     }
 
@@ -111,17 +121,23 @@ internal class GpsMileageService : Service(), LocationListener {
 
     override fun onDestroy() {
         stopLocationUpdates()
-        session?.let { GpsMileageTracker.finish(it) }
+        session?.let { GpsMileageTracker.finish(this, it.id) }
         session = null
         super.onDestroy()
     }
 
-    private fun endTrip(error: String? = null) {
+    private fun endTracking(error: String) {
         stopLocationUpdates()
-        session?.let { GpsMileageTracker.finish(it, error) }
+        session?.let { GpsMileageTracker.finish(this, it.id, error) }
         session = null
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
+    }
+
+    private fun keepExistingService(startId: Int): Int {
+        if (session != null) return START_STICKY
+        stopSelf(startId)
+        return START_NOT_STICKY
     }
 
     private fun stopLocationUpdates() {
@@ -131,10 +147,10 @@ internal class GpsMileageService : Service(), LocationListener {
         locationManager = null
     }
 
-    private fun tripNotification(session: String): Notification {
+    private fun trackingNotification(session: String): Notification {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             getSystemService(NotificationManager::class.java)?.createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, "Viajes por GPS", NotificationManager.IMPORTANCE_LOW)
+                NotificationChannel(CHANNEL_ID, "Seguimiento de kilometraje", NotificationManager.IMPORTANCE_LOW)
             )
         }
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
@@ -143,26 +159,27 @@ internal class GpsMileageService : Service(), LocationListener {
                 .setAction(ACTION_STOP)
                 .putExtra(EXTRA_SESSION, session), flags
         )
-        val launch = packageManager.getLaunchIntentForPackage(packageName)?.let {
-            PendingIntent.getActivity(this, 2, it, flags)
-        }
+        val launch = packageManager.getLaunchIntentForPackage(packageName)
+            ?.putExtra(MileageReminderNotifier.OPEN_GARAGE, true)?.let {
+                PendingIntent.getActivity(this, 2, it, flags)
+            }
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_menu_mylocation)
-            .setContentTitle("Viaje por GPS en curso")
+            .setContentTitle("Kilometraje automático activo")
             .setContentText("EdMotor está estimando la distancia del vehículo.")
             .setContentIntent(launch)
             .setOngoing(true)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setOnlyAlertOnce(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-            .addAction(0, "Terminar viaje", stop)
+            .addAction(0, "Desactivar GPS", stop)
             .build()
     }
 
     internal companion object {
         const val ACTION_START = "com.example.edmotor.mileage.START"
         const val EXTRA_SESSION = "mileage_session"
-        const val EXTRA_VEHICLE = "mileage_vehicle"
         private const val ACTION_STOP = "com.example.edmotor.mileage.STOP"
         private const val CHANNEL_ID = "edmotor_gps_trip"
         private const val NOTIFICATION_ID = 6130

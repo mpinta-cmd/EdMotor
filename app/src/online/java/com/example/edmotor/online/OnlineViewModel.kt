@@ -140,6 +140,7 @@ class OnlineViewModel(private val app: Application) : AndroidViewModel(app) {
             val token = withContext(Dispatchers.IO) { requireNotNull(sessionStore).load() }
             if (token == null) {
                 restoreAllowed = false
+                GpsMileageTracker.stop(app)
                 _state.update { it.copy(sessionResolution = OnlineSessionResolution.RESOLVED) }
                 return null
             }
@@ -175,6 +176,9 @@ class OnlineViewModel(private val app: Application) : AndroidViewModel(app) {
         }
         imageMemory.evictAll()
         restoreAllowed = true
+        GpsMileageTracker.keepAutomaticForProfile(
+            app, session.user.takeIf { it.role == UserRole.CLIENT.name }?.let { onlineProfileScope(it.id) }
+        )
         liveSession = session
         _state.update {
             it.withClearedSessionData().copy(
@@ -233,6 +237,11 @@ class OnlineViewModel(private val app: Application) : AndroidViewModel(app) {
                 }
                 if (OnlineResource.MAINTENANCE in resources) launch {
                     refreshResource(OnlineResource.MAINTENANCE, { service.maintenance(session.auth) }) { copy(maintenance = it) }
+                }
+                if (OnlineResource.MAINTENANCE_BASELINES in resources) launch {
+                    refreshResource(OnlineResource.MAINTENANCE_BASELINES, { service.maintenanceBaselines(session.auth) }) {
+                        copy(maintenanceBaselines = it)
+                    }
                 }
             }
             if (OnlineResource.ORDERS in resources) recoverPendingOrder(service, session)
@@ -514,6 +523,30 @@ class OnlineViewModel(private val app: Application) : AndroidViewModel(app) {
         _state.update { if (it.odometerResult?.vehicleId == vehicleId) it.copy(odometerResult = null) else it }
     }
 
+    internal fun saveMaintenanceBaseline(vehicleId: Long, service: String, body: OnlineBaselineWrite) = mutateSession(
+        "Último cambio guardado.",
+        onFailure = { error ->
+            _state.update { it.copy(baselineSaveResult = OnlineBaselineSaveResult(vehicleId, service, error)) }
+        }
+    ) { session ->
+        clearBaselineSaveResult(vehicleId)
+        val result = requireNotNull(api).service.saveMaintenanceBaseline(session.auth, vehicleId, service, body)
+        check(result.vehicle.id == vehicleId && result.baseline.vehicleId == vehicleId && result.baseline.service == service)
+        _state.update { current ->
+            current.copy(
+                vehicles = current.vehicles.withItem(result.vehicle, OnlineVehicle::id),
+                maintenanceBaselines = current.maintenanceBaselines.filterNot {
+                    it.vehicleId == vehicleId && it.service == service
+                } + result.baseline,
+                baselineSaveResult = OnlineBaselineSaveResult(vehicleId, service)
+            )
+        }
+    }
+
+    internal fun clearBaselineSaveResult(vehicleId: Long) {
+        _state.update { if (it.baselineSaveResult?.vehicleId == vehicleId) it.copy(baselineSaveResult = null) else it }
+    }
+
     internal suspend fun findVehicleModels(brand: String, year: Int): List<VehicleModelSuggestion> =
         vehicleModelLookup.findModels(brand, year)
 
@@ -567,17 +600,21 @@ class OnlineViewModel(private val app: Application) : AndroidViewModel(app) {
         _state.update { current -> current.copy(appointments = current.appointments.filterNot { it.id == appointment.id }) }
     }
 
-    fun recordMaintenance(
+    internal fun recordMaintenance(
         appointmentId: Long,
         summary: String,
         mileageKm: Int?,
         nextOilChangeKm: Int?,
         nextTimingBeltChangeKm: Int?,
+        billing: OnlineMaintenanceBillingDraft,
         onSaved: () -> Unit
     ) = mutateSession("Mantenimiento registrado.", onSaved) { session ->
         requireWorkshopForMaintenance(session)
         val report = requireNotNull(api).service.recordMaintenance(
-            session.auth, appointmentId, OnlineMaintenanceWrite(summary.trim(), mileageKm, nextOilChangeKm, nextTimingBeltChangeKm)
+            session.auth, appointmentId, OnlineMaintenanceWrite(
+                summary.trim(), mileageKm, nextOilChangeKm, nextTimingBeltChangeKm,
+                billing.laborCostCop, billing.deductInventory, billing.partsForApi()
+            )
         )
         _state.update { it.copy(maintenance = it.maintenance.withItem(report, OnlineMaintenance::id)) }
     }
@@ -714,8 +751,8 @@ class OnlineViewModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     private fun resetSession() {
+        GpsMileageTracker.stop(app)
         liveSession?.let { session ->
-            GpsMileageTracker.stop(app)
             MileageReminderNotifier.cancelProfile(app, onlineProfileScope(session.user.id))
         }
         liveSession = null

@@ -19,56 +19,112 @@ internal data class GpsMileageState(
     val error: String? = null
 )
 
+internal data class GpsMileageSession(val id: String, val profile: String, val vehicleKey: String)
+
 internal object GpsMileageTracker {
     private const val PREFERENCES = "edmotor_gps_mileage"
+    private const val ACTIVE_ID = "active-id"
+    private const val ACTIVE_PROFILE = "active-profile"
+    private const val ACTIVE_VEHICLE = "active-vehicle"
     private val mutableState = MutableStateFlow(GpsMileageState())
-    private var activeSession: String? = null
+    private val automaticRevision = MutableStateFlow(0)
+    private var activeSession: GpsMileageSession? = null
 
     val state = mutableState.asStateFlow()
+    val automaticChanges = automaticRevision.asStateFlow()
 
     fun hasPrecisePermission(context: Context): Boolean =
         ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) ==
             PackageManager.PERMISSION_GRANTED
 
     fun totalMeters(context: Context, vehicleKey: String): Long =
-        context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).getLong(vehicleKey, 0L)
+        preferences(context).getLong(vehicleKey, 0L)
+
+    fun automaticVehicleKey(context: Context, profile: String): String? =
+        preferences(context).getString("automatic:$profile", null)
 
     @MainThread
-    fun start(context: Context, vehicleKey: String): Boolean {
-        if (mutableState.value.active) return mutableState.value.vehicleKey == vehicleKey
-        if (vehicleKey.isBlank()) return false
+    fun enableAutomatic(context: Context, profile: String, vehicleKey: String): Boolean {
+        require(vehicleKey.startsWith("$profile:vehicle:"))
+        if (!hasPrecisePermission(context)) {
+            return startFailed(vehicleKey, "Activa la ubicación precisa para estimar el kilometraje.")
+        }
+        if (automaticVehicleKey(context, profile) != vehicleKey) {
+            preferences(context).edit().putString("automatic:$profile", vehicleKey).apply()
+            automaticRevision.value++
+        }
+        return resumeAutomatic(context, profile, vehicleKey)
+    }
+
+    @MainThread
+    fun resumeAutomatic(context: Context, profile: String, vehicleKey: String): Boolean {
+        if (automaticVehicleKey(context, profile) != vehicleKey) return false
+        val current = mutableState.value
+        if (current.active && current.vehicleKey == vehicleKey) return true
+        stop(context)
         if (!hasPrecisePermission(context)) {
             return startFailed(vehicleKey, "Activa la ubicación precisa para estimar el kilometraje.")
         }
         val location = context.getSystemService(LocationManager::class.java)
         if (location?.isProviderEnabled(LocationManager.GPS_PROVIDER) != true) {
-            return startFailed(vehicleKey, "Activa el GPS del celular y vuelve a iniciar el viaje.")
+            return startFailed(vehicleKey, "Activa la ubicación del celular para reanudar el seguimiento.")
         }
 
-        val session = UUID.randomUUID().toString()
+        val session = GpsMileageSession(UUID.randomUUID().toString(), profile, vehicleKey)
+        preferences(context).edit()
+            .putString(ACTIVE_ID, session.id)
+            .putString(ACTIVE_PROFILE, session.profile)
+            .putString(ACTIVE_VEHICLE, session.vehicleKey)
+            .apply()
         activeSession = session
         mutableState.value = GpsMileageState(vehicleKey = vehicleKey, active = true)
         val intent = Intent(context, GpsMileageService::class.java)
             .setAction(GpsMileageService.ACTION_START)
-            .putExtra(GpsMileageService.EXTRA_SESSION, session)
-            .putExtra(GpsMileageService.EXTRA_VEHICLE, vehicleKey)
+            .putExtra(GpsMileageService.EXTRA_SESSION, session.id)
         return try {
             ContextCompat.startForegroundService(context, intent)
             true
         } catch (_: IllegalStateException) {
-            startFailed(vehicleKey, "Abre Mi Garaje para iniciar el viaje por GPS.")
+            finish(context, session.id, "Vuelve a abrir EdMotor para reanudar el seguimiento GPS.")
+            false
         } catch (_: SecurityException) {
-            startFailed(vehicleKey, "Revisa el permiso de ubicación para iniciar el viaje.")
+            finish(context, session.id, "Revisa el permiso de ubicación para reanudar el seguimiento GPS.")
+            false
         }
     }
 
     @MainThread
+    fun disableAutomatic(context: Context, profile: String, vehicleKey: String? = null) {
+        val selected = automaticVehicleKey(context, profile) ?: return
+        if (vehicleKey != null && vehicleKey != selected) return
+        preferences(context).edit().remove("automatic:$profile").apply()
+        automaticRevision.value++
+        stop(context, selected)
+        clearError(selected)
+    }
+
+    @MainThread
     fun stop(context: Context, vehicleKey: String? = null) {
+        val session = activeSession ?: savedSession(context) ?: return
+        if (vehicleKey != null && session.vehicleKey != vehicleKey) return
+        clearSession(context)
         val current = mutableState.value
-        if (!current.active || (vehicleKey != null && current.vehicleKey != vehicleKey)) return
-        activeSession = null
         mutableState.value = current.copy(active = false, hasSignal = false)
         context.stopService(Intent(context, GpsMileageService::class.java))
+    }
+
+    @MainThread
+    fun keepAutomaticForProfile(context: Context, profile: String?) {
+        val session = activeSession ?: savedSession(context) ?: return
+        if (session.profile != profile) stop(context, session.vehicleKey)
+    }
+
+    @MainThread
+    internal fun disableFromNotification(context: Context, requestedSession: String?): Boolean {
+        val session = activeSession ?: savedSession(context) ?: return false
+        if (session.id != requestedSession || automaticVehicleKey(context, session.profile) != session.vehicleKey) return false
+        disableAutomatic(context, session.profile, session.vehicleKey)
+        return true
     }
 
     @MainThread
@@ -79,7 +135,21 @@ internal object GpsMileageTracker {
         }
     }
 
-    internal fun isActive(session: String): Boolean = session == activeSession
+    internal fun isActive(session: String): Boolean = session == activeSession?.id
+
+    @MainThread
+    internal fun sessionForStart(context: Context, requestedSession: String?): GpsMileageSession? {
+        val session = activeSession ?: if (requestedSession == null) savedSession(context) else null
+        if (session == null || (requestedSession != null && session.id != requestedSession) ||
+            automaticVehicleKey(context, session.profile) != session.vehicleKey
+        ) return null
+        if (activeSession == null) {
+            // Android supplies a null Intent when it recreates the ongoing foreground service.
+            activeSession = session
+            mutableState.value = GpsMileageState(vehicleKey = session.vehicleKey, active = true)
+        }
+        return session
+    }
 
     @MainThread
     internal fun update(context: Context, session: String, tripMeters: Long, baseMeters: Long) {
@@ -88,27 +158,41 @@ internal object GpsMileageTracker {
         val key = current.vehicleKey ?: return
         val total = baseMeters + tripMeters
         if (tripMeters > current.tripMeters) {
-            context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).edit().putLong(key, total).apply()
+            preferences(context).edit().putLong(key, total).apply()
             MileageReminderNotifier.check(context, key, total)
         }
-        mutableState.value = current.copy(tripMeters = tripMeters, hasSignal = true)
+        mutableState.value = current.copy(tripMeters = tripMeters, hasSignal = true, error = null)
     }
 
     @MainThread
-    internal fun onSignalLost(session: String) {
-        if (isActive(session)) mutableState.value = mutableState.value.copy(hasSignal = false)
+    internal fun onSignalLost(session: String, error: String? = null) {
+        if (isActive(session)) mutableState.value = mutableState.value.copy(hasSignal = false, error = error)
     }
 
     @MainThread
-    internal fun finish(session: String, error: String? = null) {
+    internal fun finish(context: Context, session: String, error: String? = null) {
         if (!isActive(session)) return
-        activeSession = null
+        clearSession(context)
         mutableState.value = mutableState.value.copy(active = false, hasSignal = false, error = error)
     }
 
     private fun startFailed(vehicleKey: String, message: String): Boolean {
-        activeSession = null
-        mutableState.value = GpsMileageState(vehicleKey = vehicleKey, error = message)
+        if (!mutableState.value.active) mutableState.value = GpsMileageState(vehicleKey = vehicleKey, error = message)
         return false
     }
+
+    private fun savedSession(context: Context): GpsMileageSession? {
+        val saved = preferences(context)
+        val id = saved.getString(ACTIVE_ID, null) ?: return null
+        val profile = saved.getString(ACTIVE_PROFILE, null) ?: return null
+        val vehicleKey = saved.getString(ACTIVE_VEHICLE, null) ?: return null
+        return GpsMileageSession(id, profile, vehicleKey)
+    }
+
+    private fun clearSession(context: Context) {
+        activeSession = null
+        preferences(context).edit().remove(ACTIVE_ID).remove(ACTIVE_PROFILE).remove(ACTIVE_VEHICLE).apply()
+    }
+
+    private fun preferences(context: Context) = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
 }

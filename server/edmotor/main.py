@@ -10,6 +10,7 @@ from .auth import router as auth_router
 from .auth import session_hours
 from .commerce import router as commerce_router
 from .db import Database, get_db
+from .vehicle_baselines import router as vehicle_baselines_router
 from .workshop import router as workshop_router
 
 @asynccontextmanager
@@ -22,6 +23,7 @@ app = FastAPI(title="EdMotor", docs_url=None, redoc_url=None, openapi_url=None, 
 app.include_router(auth_router, prefix="/api/v1")
 app.include_router(commerce_router, prefix="/api/v1")
 app.include_router(workshop_router, prefix="/api/v1")
+app.include_router(vehicle_baselines_router, prefix="/api/v1")
 
 
 @app.exception_handler(RequestValidationError)

@@ -12,6 +12,7 @@ import androidx.compose.runtime.setValue
 import com.example.edmotor.data.local.AppointmentWorkEntity
 import com.example.edmotor.data.local.AppointmentWorkWithMaintenance
 import com.example.edmotor.data.local.MaintenanceRecordEntity
+import com.example.edmotor.data.local.MaintenancePartEntity
 import com.example.edmotor.data.local.MaintenanceWithParts
 import com.example.edmotor.model.Appointment
 import com.example.edmotor.model.AppointmentStatus
@@ -84,9 +85,17 @@ internal fun OnlineAppointmentsScreen(
                         serviceDate = "",
                         mileageKm = maintenance.mileageKm ?: 0,
                         description = maintenance.summary,
+                        laborCostCop = maintenance.laborCostCop,
                         createdAtMillis = maintenance.createdAtMillis
                     ),
-                    parts = emptyList()
+                    parts = maintenance.parts.orEmpty().map { part ->
+                        MaintenancePartEntity(
+                            maintenanceRecordId = recordId,
+                            name = part.name,
+                            quantity = part.quantity.toDouble(),
+                            unitPriceCop = part.unitPriceCop
+                        )
+                    }
                 )
             )
         }
@@ -145,12 +154,13 @@ internal fun OnlineAppointmentsScreen(
             OnlineMaintenanceReportDialog(
                 vehicleLabel = "${reportAppointment.vehicleBrand} ${reportAppointment.vehicleModel} · ${reportAppointment.vehicleYear}",
                 initialServiceType = reportAppointment.serviceType,
+                inventoryProducts = state.products,
                 saving = state.busy,
                 message = state.message?.takeIf { it.isError }?.text,
                 onDismiss = { reportAppointmentId = null },
-                onSave = { _, summary, mileageKm, nextOilChangeKm, nextTimingBeltChangeKm ->
+                onSave = { _, summary, mileageKm, nextOilChangeKm, nextTimingBeltChangeKm, billing ->
                     vm.clearMessage()
-                    vm.recordMaintenance(reportAppointment.id, summary, mileageKm, nextOilChangeKm, nextTimingBeltChangeKm) {
+                    vm.recordMaintenance(reportAppointment.id, summary, mileageKm, nextOilChangeKm, nextTimingBeltChangeKm, billing) {
                         reportAppointmentId = null
                     }
                 }

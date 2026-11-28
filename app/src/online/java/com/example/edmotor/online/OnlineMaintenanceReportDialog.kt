@@ -36,8 +36,16 @@ internal fun OnlineMaintenanceReportDialog(
     initialServiceType: String?,
     saving: Boolean,
     message: String?,
+    inventoryProducts: List<OnlineProduct>,
     onDismiss: () -> Unit,
-    onSave: (serviceType: String, summary: String, mileageKm: Int?, nextOilChangeKm: Int?, nextTimingBeltChangeKm: Int?) -> Unit
+    onSave: (
+        serviceType: String,
+        summary: String,
+        mileageKm: Int?,
+        nextOilChangeKm: Int?,
+        nextTimingBeltChangeKm: Int?,
+        billing: OnlineMaintenanceBillingDraft
+    ) -> Unit
 ) {
     val isWalkIn = initialServiceType == null
     var serviceType by rememberSaveable(initialServiceType) {
@@ -53,6 +61,7 @@ internal fun OnlineMaintenanceReportDialog(
     }
     var nextOil by rememberSaveable { mutableStateOf("") }
     var nextTimingBelt by rememberSaveable { mutableStateOf("") }
+    var billingForm by rememberSaveable { mutableStateOf(OnlineMaintenanceBillingForm()) }
 
     val needsOilPlan = isWalkIn && serviceType == AppointmentServiceType.OIL_CHANGE
     val needsTimingBeltPlan = isWalkIn && serviceType == AppointmentServiceType.TIMING_BELT_CHANGE
@@ -63,6 +72,13 @@ internal fun OnlineMaintenanceReportDialog(
     val nextTimingBeltKm = nextTimingBelt.toIntOrNull().takeIf { tracksTimingBelt }
     val oilValid = !tracksOil || (kilometers != null && nextOilKm != null && nextOilKm > kilometers)
     val beltValid = !tracksTimingBelt || (kilometers != null && nextTimingBeltKm != null && nextTimingBeltKm > kilometers)
+    val inventory = remember(inventoryProducts) { inventoryProducts.filter { it.id > 0 }.associateBy { it.id } }
+    val billing = billingForm.toDraft()
+    val totals = billing?.totals()
+    val hasInventoryParts = billingForm.parts.any { it.productId != null }
+    val stockValid = (!billingForm.deductInventory || hasInventoryParts) && billingForm.parts.none { part ->
+        part.inventoryError(part.productId?.let(inventory::get), billingForm.deductInventory) != null
+    }
 
     EdMotorBottomSheet(
         onDismissRequest = { if (!saving) onDismiss() },
@@ -124,13 +140,23 @@ internal fun OnlineMaintenanceReportDialog(
                         requirement = "Debe ser mayor que el kilometraje actual."
                     )
                 }
+                OnlineMaintenanceBillingFields(
+                    form = billingForm,
+                    catalog = inventory,
+                    totals = totals,
+                    totalOverflow = billing != null && totals == null,
+                    enabled = !saving,
+                    onChange = { billingForm = it }
+                )
             }
         },
         confirmButton = {
             Button(
-                onClick = { onSave(serviceType, summary.trim(), kilometers, nextOilKm, nextTimingBeltKm) },
+                onClick = {
+                    billing?.let { onSave(serviceType, summary.trim(), kilometers, nextOilKm, nextTimingBeltKm, it) }
+                },
                 enabled = !saving && summary.isNotBlank() && (mileage.isBlank() || kilometers != null) &&
-                    oilValid && beltValid
+                    oilValid && beltValid && totals != null && stockValid
             ) { Text(if (saving) "Guardando informe" else "Guardar informe") }
         },
         dismissButton = { TextButton(onClick = onDismiss, enabled = !saving) { Text("Cerrar") } }

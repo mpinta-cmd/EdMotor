@@ -2,6 +2,8 @@
 
 import hashlib
 import hmac
+import json
+from collections import defaultdict
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
 from uuid import UUID
@@ -12,6 +14,7 @@ from psycopg import Connection
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
 from .auth import require_owner, require_user
+from .commerce import lock_order_products
 from .db import get_db
 
 router = APIRouter(tags=["workshop"])
@@ -46,6 +49,7 @@ ReportText = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000, pattern=NO_NULL_CHARACTERS)
 ]
 AppointmentStatus = Literal["PENDING", "CONFIRMED", "REJECTED", "COMPLETED"]
+CopAmount = Annotated[int, Field(strict=True, ge=0, le=MAX_ID)]
 
 
 class WorkshopRequest(BaseModel):
@@ -113,17 +117,36 @@ class AppointmentDto(BaseModel):
     finishedAtMillis: int | None
 
 
+class MaintenancePartRequest(WorkshopRequest):
+    productId: Annotated[int, Field(strict=True, ge=1, le=MAX_ID)] | None = None
+    name: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=180, pattern=NO_NULL_CHARACTERS)
+    ] | None = None
+    quantity: Annotated[int, Field(strict=True, ge=1, le=10_000)]
+    unitPriceCop: CopAmount | None = None
+
+
 class MaintenanceRequest(WorkshopRequest):
     summary: ReportText
     mileageKm: OdometerKm | None = None
     nextOilChangeKm: OdometerKm | None = None
     nextTimingBeltChangeKm: OdometerKm | None = None
+    laborCostCop: CopAmount = 0
+    deductInventory: Annotated[bool, Field(strict=True)] = False
+    parts: list[MaintenancePartRequest] = Field(default_factory=list, max_length=50)
 
 
 class WalkInMaintenanceRequest(MaintenanceRequest):
     requestId: UUID
     serviceType: LabelText
     performedAtMillis: TimestampMillis | None = None
+
+
+class MaintenancePartDto(BaseModel):
+    productId: int | None
+    name: str
+    quantity: int
+    unitPriceCop: int
 
 
 class MaintenanceDto(BaseModel):
@@ -137,6 +160,11 @@ class MaintenanceDto(BaseModel):
     nextTimingBeltChangeKm: int | None
     createdAtMillis: int
     performedAtMillis: int
+    laborCostCop: int
+    deductInventory: bool
+    parts: list[MaintenancePartDto]
+    partsCostCop: int
+    totalCostCop: int
 
 
 APPOINTMENT_FIELDS = """
@@ -152,7 +180,8 @@ APPOINTMENT_SELECT = f"""
 """
 MAINTENANCE_FIELDS = """
     id, appointment_id, vehicle_id, service_type, summary, mileage_km,
-    next_oil_change_km, next_timing_belt_change_km, created_at, performed_at
+    next_oil_change_km, next_timing_belt_change_km, created_at, performed_at,
+    labor_cost_cop, deduct_inventory, parts_request_hash
 """
 MAINTENANCE_SELECT = f"SELECT {MAINTENANCE_FIELDS} FROM maintenance_reports"
 
@@ -193,12 +222,15 @@ def _appointment_dto(row: dict) -> AppointmentDto:
     )
 
 
-def _maintenance_dto(row: dict) -> MaintenanceDto:
+def _maintenance_dto(row: dict, parts: list[MaintenancePartDto]) -> MaintenanceDto:
+    parts_cost = sum(part.quantity * part.unitPriceCop for part in parts)
     return MaintenanceDto(
         id=row["id"], appointmentId=row["appointment_id"], vehicleId=row["vehicle_id"],
         serviceType=row["service_type"], performedAtMillis=_millis(row["performed_at"]),
         summary=row["summary"], mileageKm=row["mileage_km"], nextOilChangeKm=row["next_oil_change_km"],
         nextTimingBeltChangeKm=row["next_timing_belt_change_km"], createdAtMillis=_millis(row["created_at"]),
+        laborCostCop=row["labor_cost_cop"], deductInventory=row["deduct_inventory"], parts=parts,
+        partsCostCop=parts_cost, totalCostCop=row["labor_cost_cop"] + parts_cost,
     )
 
 
@@ -439,6 +471,25 @@ def cancel_appointment(
     return Response(status_code=204)
 
 
+def _maintenance_parts(db: Connection, report_ids: list[int]) -> defaultdict[int, list[MaintenancePartDto]]:
+    parts_by_report: defaultdict[int, list[MaintenancePartDto]] = defaultdict(list)
+    if report_ids:
+        rows = db.execute(
+            """
+            SELECT report_id, product_id, product_name, quantity, unit_price_cop
+            FROM maintenance_report_parts WHERE report_id = ANY(%s::bigint[])
+            ORDER BY report_id, line_number
+            """,
+            (report_ids,),
+        )
+        for row in rows:
+            parts_by_report[row["report_id"]].append(MaintenancePartDto(
+                productId=row["product_id"], name=row["product_name"],
+                quantity=row["quantity"], unitPriceCop=row["unit_price_cop"],
+            ))
+    return parts_by_report
+
+
 @router.get("/maintenance")
 def list_maintenance(db: Database, user: Actor) -> list[MaintenanceDto]:
     client_id = _client_scope(user)
@@ -449,7 +500,8 @@ def list_maintenance(db: Database, user: Actor) -> list[MaintenanceDto]:
         """,
         (client_id, client_id),
     ).fetchall()
-    return [_maintenance_dto(row) for row in rows]
+    parts_by_report = _maintenance_parts(db, [row["id"] for row in rows])
+    return [_maintenance_dto(row, parts_by_report[row["id"]]) for row in rows]
 
 
 def _check_maintenance_mileage(body: MaintenanceRequest) -> None:
@@ -458,12 +510,80 @@ def _check_maintenance_mileage(body: MaintenanceRequest) -> None:
             raise HTTPException(422, "El kilometraje del próximo cambio debe superar el kilometraje del servicio.")
 
 
-def _same_maintenance_details(row: dict, body: MaintenanceRequest) -> bool:
+def _parts_request_hash(body: MaintenanceRequest) -> bytes | None:
+    catalog_ids = [part.productId for part in body.parts if part.productId is not None]
+    if len(set(catalog_ids)) != len(catalog_ids):
+        raise HTTPException(422, "Cada repuesto del catálogo debe aparecer una sola vez en el informe.")
+    if body.deductInventory and not catalog_ids:
+        raise HTTPException(422, "Selecciona al menos un repuesto del inventario para descontar existencias.")
+    if any(part.productId is None and (part.name is None or part.unitPriceCop is None) for part in body.parts):
+        raise HTTPException(422, "Indica el nombre y el precio unitario de cada repuesto ingresado manualmente.")
+    if not body.parts:
+        return None
+    # Compare the submitted options on retry while preserving the originally recorded catalogue prices.
+    payload = [
+        (part.productId, part.name if part.productId is None else None, part.quantity, part.unitPriceCop)
+        for part in body.parts
+    ]
+    return hashlib.sha256(json.dumps(payload, separators=(",", ":")).encode()).digest()
+
+
+def _save_maintenance_parts(
+    db: Connection, report_id: int, body: MaintenanceRequest,
+) -> list[MaintenancePartDto]:
+    if not body.parts:
+        return []
+    product_ids = [part.productId for part in body.parts if part.productId is not None]
+    products = {
+        row["id"]: row
+        for row in lock_order_products(db, product_ids, for_update=body.deductInventory)
+    } if product_ids else {}
+    parts = []
+    for part in body.parts:
+        name, unit_price = part.name, part.unitPriceCop
+        if part.productId is not None:
+            product = products.get(part.productId)
+            if product is None:
+                raise HTTPException(409, "Un repuesto seleccionado ya no está disponible en el catálogo.")
+            name = product["name"]
+            if body.deductInventory and product["stock"] < part.quantity:
+                raise HTTPException(409, f"No hay suficientes unidades de {name}. Disponibles: {product['stock']}.")
+            if unit_price is None:
+                unit_price = product["unit_price"]
+        parts.append(MaintenancePartDto(
+            productId=part.productId, name=name, quantity=part.quantity, unitPriceCop=unit_price,
+        ))
+    if body.laborCostCop + sum(part.quantity * part.unitPriceCop for part in parts) > MAX_ID:
+        raise HTTPException(422, "El valor total del mantenimiento supera el máximo permitido.")
+    with db.cursor() as cursor:
+        cursor.executemany(
+            """
+            INSERT INTO maintenance_report_parts(report_id, line_number, product_id, product_name, quantity, unit_price_cop)
+            VALUES (%s, %s, %s, %s, %s, %s)
+            """,
+            [(report_id, line, part.productId, part.name, part.quantity, part.unitPriceCop)
+             for line, part in enumerate(parts, start=1)],
+        )
+    if body.deductInventory:
+        db.execute(
+            """
+            UPDATE products p SET stock = p.stock - i.quantity, version = p.version + 1, updated_at = clock_timestamp()
+            FROM maintenance_report_parts i WHERE i.report_id = %s AND p.id = i.product_id
+            """,
+            (report_id,),
+        )
+    return parts
+
+
+def _same_maintenance_details(row: dict, body: MaintenanceRequest, parts_request_hash: bytes | None) -> bool:
     return (
         row["summary"] == body.summary
         and row["mileage_km"] == body.mileageKm
         and row["next_oil_change_km"] == body.nextOilChangeKm
         and row["next_timing_belt_change_km"] == body.nextTimingBeltChangeKm
+        and row["labor_cost_cop"] == body.laborCostCop
+        and row["deduct_inventory"] == body.deductInventory
+        and row["parts_request_hash"] == parts_request_hash
     )
 
 
@@ -484,6 +604,7 @@ def create_maintenance(
     appointment_id: ResourceId, body: MaintenanceRequest, db: Database, owner: Owner,
 ) -> MaintenanceDto:
     _check_maintenance_mileage(body)
+    parts_request_hash = _parts_request_hash(body)
     with db.transaction():
         appointment = _appointment(db, appointment_id, owner, lock=True)
         if appointment["status"] != "COMPLETED":
@@ -493,24 +614,30 @@ def create_maintenance(
             (appointment_id,),
         ).fetchone()
         if previous is not None:
-            if not _same_maintenance_details(previous, body):
+            if not _same_maintenance_details(previous, body, parts_request_hash):
                 raise HTTPException(409, "Esta cita ya tiene un mantenimiento registrado.")
-            return _maintenance_dto(previous)
+            return _maintenance_dto(previous, _maintenance_parts(db, [previous["id"]])[previous["id"]])
 
+        # Both report entry points lock the vehicle before acquiring catalogue locks.
+        vehicle_id = appointment["vehicle_id"]
+        db.execute("SELECT id FROM vehicles WHERE id = %s FOR NO KEY UPDATE", (vehicle_id,))
         row = db.execute(
             f"""
             INSERT INTO maintenance_reports(
                 appointment_id, vehicle_id, service_type, summary, mileage_km,
-                next_oil_change_km, next_timing_belt_change_km, created_at, performed_at
+                next_oil_change_km, next_timing_belt_change_km, created_at, performed_at,
+                labor_cost_cop, deduct_inventory, parts_request_hash
             )
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             RETURNING {MAINTENANCE_FIELDS}
             """,
-            (appointment_id, appointment["vehicle_id"], appointment["service_type"], body.summary, body.mileageKm,
-             body.nextOilChangeKm, body.nextTimingBeltChangeKm, datetime.now(UTC), appointment["finished_at"]),
+            (appointment_id, vehicle_id, appointment["service_type"], body.summary, body.mileageKm,
+             body.nextOilChangeKm, body.nextTimingBeltChangeKm, datetime.now(UTC), appointment["finished_at"],
+             body.laborCostCop, body.deductInventory, parts_request_hash),
         ).fetchone()
-        _raise_vehicle_odometer(db, appointment["vehicle_id"], body.mileageKm)
-        return _maintenance_dto(row)
+        parts = _save_maintenance_parts(db, row["id"], body)
+        _raise_vehicle_odometer(db, vehicle_id, body.mileageKm)
+        return _maintenance_dto(row, parts)
 
 
 @router.post("/vehicles/{vehicle_id}/maintenance", status_code=201)
@@ -518,6 +645,7 @@ def create_walk_in_maintenance(
     vehicle_id: ResourceId, body: WalkInMaintenanceRequest, db: Database, owner: Owner,
 ) -> MaintenanceDto:
     _check_maintenance_mileage(body)
+    parts_request_hash = _parts_request_hash(body)
     if body.serviceType not in SERVICES:
         raise HTTPException(422, "Selecciona un servicio válido.")
     now = datetime.now(UTC)
@@ -525,7 +653,7 @@ def create_walk_in_maintenance(
     if performed_at > now:
         raise HTTPException(422, "La fecha del mantenimiento no puede estar en el futuro.")
     with db.transaction():
-        vehicle = db.execute("SELECT id FROM vehicles WHERE id = %s FOR UPDATE", (vehicle_id,)).fetchone()
+        vehicle = db.execute("SELECT id FROM vehicles WHERE id = %s FOR NO KEY UPDATE", (vehicle_id,)).fetchone()
         if vehicle is None:
             raise HTTPException(404, "No se encontró el vehículo.")
 
@@ -533,14 +661,16 @@ def create_walk_in_maintenance(
             f"""
             INSERT INTO maintenance_reports(
                 request_id, vehicle_id, service_type, summary, mileage_km,
-                next_oil_change_km, next_timing_belt_change_km, created_at, performed_at
+                next_oil_change_km, next_timing_belt_change_km, created_at, performed_at,
+                labor_cost_cop, deduct_inventory, parts_request_hash
             )
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             ON CONFLICT (request_id) DO NOTHING
             RETURNING {MAINTENANCE_FIELDS}
             """,
             (body.requestId, vehicle_id, body.serviceType, body.summary, body.mileageKm,
-             body.nextOilChangeKm, body.nextTimingBeltChangeKm, now, performed_at),
+             body.nextOilChangeKm, body.nextTimingBeltChangeKm, now, performed_at,
+             body.laborCostCop, body.deductInventory, parts_request_hash),
         ).fetchone()
         if row is None:
             previous = db.execute(MAINTENANCE_SELECT + " WHERE request_id = %s", (body.requestId,)).fetchone()
@@ -549,10 +679,11 @@ def create_walk_in_maintenance(
                 previous["vehicle_id"] != vehicle_id
                 or previous["service_type"] != body.serviceType
                 or previous["performed_at"] != expected_time
-                or not _same_maintenance_details(previous, body)
+                or not _same_maintenance_details(previous, body, parts_request_hash)
             ):
                 raise HTTPException(409, "El identificador ya corresponde a otro informe de mantenimiento.")
-            return _maintenance_dto(previous)
+            return _maintenance_dto(previous, _maintenance_parts(db, [previous["id"]])[previous["id"]])
 
+        parts = _save_maintenance_parts(db, row["id"], body)
         _raise_vehicle_odometer(db, vehicle_id, body.mileageKm)
-        return _maintenance_dto(row)
+        return _maintenance_dto(row, parts)

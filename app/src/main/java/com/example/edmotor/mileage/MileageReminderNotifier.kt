@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -19,6 +20,7 @@ import org.json.JSONObject
 
 internal object MileageReminderNotifier {
     const val OPEN_GARAGE = "com.example.edmotor.action.OPEN_GARAGE"
+    const val CONFIRM_VEHICLE = "com.example.edmotor.extra.CONFIRM_VEHICLE"
     private const val CHANNEL = "edmotor_preventive_mileage"
     private val preferenceRevision = MutableStateFlow(0)
     val changes = preferenceRevision.asStateFlow()
@@ -35,7 +37,9 @@ internal object MileageReminderNotifier {
     @Synchronized
     fun setEnabled(context: Context, profile: String, enabled: Boolean) {
         val preferences = preferences(context)
-        preferences.edit().putBoolean("enabled:$profile", enabled).apply()
+        val edit = preferences.edit().putBoolean("enabled:$profile", enabled)
+        if (!enabled) preferences.all.keys.filter { it.startsWith("sent:mileage:$profile:vehicle:") }.forEach(edit::remove)
+        edit.apply()
         preferenceRevision.value++
         if (!enabled) cancelProfile(context, profile)
     }
@@ -92,17 +96,23 @@ internal object MileageReminderNotifier {
             val target = saved.targets.firstOrNull { it.service == service }
             val level = target?.noticeAt(mileage)
             val tag = tag(vehicleKey, service)
+            val mark = target?.let { "sent:$tag:${it.maintenanceId}" }
             if (target == null || level == null || level == MileageNotice.ON_TRACK) {
                 manager.cancel(tag, 1)
+                if (mark != null && preferences.contains(mark)) preferences.edit().remove(mark).apply()
                 continue
             }
             val usedEstimate = target.noticeAt(saved.confirmedKm) != level
-            val mark = "sent:$tag:${target.maintenanceId}"
-            if (preferences.getInt(mark, 0) >= level.ordinal) continue
+            if (preferences.getInt(mark, 0) == level.ordinal) continue
             val title = if (level == MileageNotice.DUE) "${service.label} pendiente" else "${service.label} próximo"
             val source = if (usedEstimate) "${formatKm(mileage)} estimados por GPS" else "${formatKm(saved.confirmedKm)} confirmados"
-            val detail = "${saved.vehicleLabel} · $source. Último cambio a ${formatKm(target.lastMileageKm)}. Próximo a ${formatKm(target.nextMileageKm)}."
-            val intent = context.packageManager.getLaunchIntentForPackage(context.packageName)?.putExtra(OPEN_GARAGE, true)
+            val detail = "${saved.vehicleLabel} · $source. Último cambio a ${formatKm(target.lastMileageKm)}. " +
+                "Próximo a ${formatKm(target.nextMileageKm)}. Toca para confirmar el kilometraje del tablero."
+            val intent = context.packageManager.getLaunchIntentForPackage(context.packageName)?.apply {
+                data = Uri.Builder().scheme("edmotor").authority("mileage").appendPath(vehicleKey).build()
+                putExtra(OPEN_GARAGE, true)
+                putExtra(CONFIRM_VEHICLE, vehicleKey)
+            }
             val action = intent?.let {
                 PendingIntent.getActivity(context, 0, it, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
             }
