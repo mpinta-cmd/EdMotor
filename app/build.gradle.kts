@@ -64,8 +64,8 @@ android {
         create("online") {
             dimension = "access"
             applicationIdSuffix = ".online"
-            versionCode = 9
-            versionName = "1.0.8"
+            versionCode = 10
+            versionName = "1.0.9"
             manifestPlaceholders["edMotorAllowBackup"] = "false"
             buildConfigField("boolean", "EDMOTOR_PRIVATE_MODE", "false")
             buildConfigField("String", "EDMOTOR_ONLINE_URL", JsonOutput.toJson(onlineUrl.get()))
@@ -140,6 +140,7 @@ dependencies {
     // ANDROID CORE
 
     implementation(libs.androidx.core.ktx)
+    add("onlineImplementation", libs.androidx.work.runtime)
 
 
     // DATASTORE

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.CheckCircle
@@ -242,7 +243,12 @@ private fun OnlineCartLine(
 }
 
 @Composable
-internal fun OnlineOrdersScreen(vm: OnlineViewModel, state: OnlineState) {
+internal fun OnlineOrdersScreen(
+    vm: OnlineViewModel,
+    state: OnlineState,
+    requestedOrderId: Long? = null,
+    onOrderFocused: () -> Unit = {}
+) {
     val workshop = state.user?.role == UserRole.WORKSHOP.name
     val ratingsByProduct = remember(state.eligibleRatings) { state.eligibleRatings.associateBy { it.productId } }
     var ratingProductId by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -255,8 +261,17 @@ internal fun OnlineOrdersScreen(vm: OnlineViewModel, state: OnlineState) {
                 .thenByDescending { it.id }
         )
     }
+    val listState = rememberLazyListState()
+    val requestedIndex = requestedOrderId?.let { id -> orders.indexOfFirst { it.id == id } } ?: -1
+    LaunchedEffect(requestedOrderId, requestedIndex) {
+        if (requestedIndex >= 0) {
+            listState.scrollToItem(requestedIndex + 1)
+            onOrderFocused()
+        }
+    }
 
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)

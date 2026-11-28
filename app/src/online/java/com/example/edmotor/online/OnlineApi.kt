@@ -76,6 +76,13 @@ internal interface OnlineService {
     @GET("orders")
     suspend fun orders(@Header("Authorization") auth: String): List<OnlineOrder>
 
+    @GET("notifications")
+    suspend fun businessNotifications(
+        @Header("Authorization") auth: String,
+        @Query("after") after: Long,
+        @Query("limit") limit: Int
+    ): List<OnlineBusinessEvent>
+
     @GET("orders/requests/{requestId}")
     suspend fun orderByRequest(
         @Header("Authorization") auth: String, @Path("requestId") requestId: String

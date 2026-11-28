@@ -42,6 +42,7 @@ class OnlineViewModel(private val app: Application) : AndroidViewModel(app) {
     ).build()
     private val requests = Mutex()
     private var refreshJob: Job? = null
+    private var notificationJob: Job? = null
     private val imageMemory = object : LruCache<String, ByteArray>(16 * 1024 * 1024) {
         override fun sizeOf(key: String, value: ByteArray): Int = value.size
     }
@@ -110,6 +111,7 @@ class OnlineViewModel(private val app: Application) : AndroidViewModel(app) {
     internal fun showExternalLinkError() = showMessage("No se pudo abrir la ficha del proveedor.", true)
 
     fun refresh() {
+        refreshBusinessNotifications()
         if (api == null || _state.value.busy || refreshJob?.isActive == true) return
         refreshJob = viewModelScope.launch(start = CoroutineStart.LAZY) {
             refreshReads()
@@ -121,6 +123,39 @@ class OnlineViewModel(private val app: Application) : AndroidViewModel(app) {
         }
         refreshJob?.start()
     }
+
+    private fun refreshBusinessNotifications() {
+        val notificationApi = api ?: return
+        val session = liveSession ?: return
+        if (notificationJob?.isActive == true) return
+        if (!OnlineBusinessNotifications.isEnabled(app, notificationApi.project, session.user.id)) return
+        notificationJob = viewModelScope.launch {
+            try {
+                OnlineBusinessNotifications.poll(app, notificationApi, session.user.id, session.auth)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                if (unauthorized(error)) requestExpiration(session)
+                closeErrorResponse(error)
+            }
+        }
+    }
+
+    internal fun businessNotificationPreference(userId: Long): Boolean? {
+        val project = api?.project ?: return null
+        return OnlineBusinessNotifications.isEnabled(app, project, userId)
+            .takeIf { OnlineBusinessNotifications.hasPreference(app, project, userId) }
+    }
+
+    internal fun setBusinessNotifications(userId: Long, enabled: Boolean) {
+        val project = api?.project ?: return
+        if (liveSession?.user?.id != userId) return
+        OnlineBusinessNotifications.setEnabled(app, project, userId, enabled)
+        if (enabled) refreshBusinessNotifications() else notificationJob?.cancel()
+    }
+
+    internal fun matchesNotificationLink(link: OnlineBusinessNotificationLink): Boolean =
+        api?.project == link.project && liveSession?.user?.id == link.userId
 
     private suspend fun refreshReads(only: Set<OnlineResource>? = null) {
         if (_state.value.busy || !requests.tryLock()) return
@@ -145,6 +180,7 @@ class OnlineViewModel(private val app: Application) : AndroidViewModel(app) {
             if (token == null) {
                 restoreAllowed = false
                 GpsMileageTracker.stop(app)
+                api?.project?.let { OnlineBusinessNotifications.deactivate(app, it) }
                 _state.update { it.copy(sessionResolution = OnlineSessionResolution.RESOLVED) }
                 return null
             }
@@ -184,6 +220,8 @@ class OnlineViewModel(private val app: Application) : AndroidViewModel(app) {
             app, session.user.takeIf { it.role == UserRole.CLIENT.name }?.let { onlineProfileScope(it.id) }
         )
         liveSession = session
+        api?.project?.let { OnlineBusinessNotifications.activate(app, it, session.user.id, session.auth) }
+        refreshBusinessNotifications()
         _state.update {
             it.withClearedSessionData().copy(
                 user = session.user,
@@ -764,6 +802,8 @@ class OnlineViewModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     private fun resetSession() {
+        notificationJob?.cancel()
+        api?.project?.let { OnlineBusinessNotifications.deactivate(app, it) }
         GpsMileageTracker.stop(app)
         liveSession?.let { session ->
             MileageReminderNotifier.cancelProfile(app, onlineProfileScope(session.user.id))

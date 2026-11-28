@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.Fingerprint
+import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.ShoppingCart
 import androidx.compose.material3.Badge
@@ -69,24 +70,33 @@ import kotlinx.coroutines.isActive
 class OnlineActivity : ComponentActivity() {
     private var garageRequest by mutableIntStateOf(0)
     private var confirmMileageVehicle by mutableStateOf<String?>(null)
+    private var businessRequest by mutableStateOf<OnlineBusinessNotificationLink?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        handleGarageRequest(intent)
+        handleNotificationRequest(intent)
         enableEdgeToEdge()
         setContent {
             EdMotorTheme {
-                OnlineEdMotor(garageRequest, confirmMileageVehicle, onMileageRequestHandled = { confirmMileageVehicle = null })
+                OnlineEdMotor(
+                    garageRequest, confirmMileageVehicle, businessRequest,
+                    onMileageRequestHandled = { confirmMileageVehicle = null },
+                    onBusinessRequestHandled = { businessRequest = null }
+                )
             }
         }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        handleGarageRequest(intent)
+        handleNotificationRequest(intent)
     }
 
-    private fun handleGarageRequest(intent: Intent) {
+    private fun handleNotificationRequest(intent: Intent) {
+        OnlineBusinessNotifications.intentLink(intent)?.let {
+            businessRequest = it
+            intent.action = null
+        }
         if (intent.getBooleanExtra(MileageReminderNotifier.OPEN_GARAGE, false)) {
             intent.removeExtra(MileageReminderNotifier.OPEN_GARAGE)
             confirmMileageVehicle = intent.getStringExtra(MileageReminderNotifier.CONFIRM_VEHICLE)
@@ -98,7 +108,8 @@ class OnlineActivity : ComponentActivity() {
 
 @Composable
 private fun OnlineEdMotor(
-    garageRequest: Int, confirmMileageVehicle: String?, onMileageRequestHandled: () -> Unit, vm: OnlineViewModel = viewModel()
+    garageRequest: Int, confirmMileageVehicle: String?, businessRequest: OnlineBusinessNotificationLink?,
+    onMileageRequestHandled: () -> Unit, onBusinessRequestHandled: () -> Unit, vm: OnlineViewModel = viewModel()
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -111,7 +122,7 @@ private fun OnlineEdMotor(
         }
     }
     SynchronizeOnlineMileage(vm, state)
-    OnlineWorkspace(vm, state, garageRequest, confirmMileageVehicle, onMileageRequestHandled)
+    OnlineWorkspace(vm, state, garageRequest, confirmMileageVehicle, businessRequest, onMileageRequestHandled, onBusinessRequestHandled)
 }
 
 private enum class AccessEntry(val reason: String? = null) {
@@ -125,7 +136,8 @@ private enum class AccessEntry(val reason: String? = null) {
 @Composable
 private fun OnlineWorkspace(
     vm: OnlineViewModel, state: OnlineState, garageRequest: Int,
-    confirmMileageVehicle: String?, onMileageRequestHandled: () -> Unit
+    confirmMileageVehicle: String?, businessRequest: OnlineBusinessNotificationLink?,
+    onMileageRequestHandled: () -> Unit, onBusinessRequestHandled: () -> Unit
 ) {
     val user = state.user
     val workshop = user?.role == UserRole.WORKSHOP.name
@@ -134,6 +146,10 @@ private fun OnlineWorkspace(
     var detailProductId by rememberSaveable { mutableStateOf<Long?>(null) }
     var receiptOrderId by rememberSaveable { mutableStateOf<Long?>(null) }
     var calendarDay by rememberSaveable { mutableStateOf<Long?>(null) }
+    var requestedOrderId by rememberSaveable(user?.id) { mutableStateOf<Long?>(null) }
+    var requestedAppointmentId by rememberSaveable(user?.id) { mutableStateOf<Long?>(null) }
+    var notificationSettings by rememberSaveable(user?.id) { mutableStateOf(false) }
+    var notificationOfferClosed by rememberSaveable(user?.id) { mutableStateOf(false) }
     var accessEntry by rememberSaveable { mutableStateOf<AccessEntry?>(null) }
     var screenOwnerId by rememberSaveable { mutableStateOf<Long?>(null) }
     var screenSessionVersion by rememberSaveable { mutableIntStateOf(0) }
@@ -148,6 +164,10 @@ private fun OnlineWorkspace(
     val activeRoute = activeNavigation.route
     val waitingForSession = !sessionResolved && requiresVerifiedSession(activeRoute)
     val inProductDetail = activeRoute == Routes.PRODUCT_DETAIL
+    val offerNotifications = user != null && sessionResolved && activeRoute == Routes.HOME &&
+        !notificationOfferClosed && businessRequest == null && confirmMileageVehicle == null &&
+        vm.businessNotificationPreference(user.id) == null
+    val showNotificationSettings = user != null && (notificationSettings || offerNotifications)
     val ownerSession = vm.inventoryOwnerSession(user?.id)
     val inventoryAccess = if (ownerSession != null) {
         rememberOwnerInventoryAccess(
@@ -228,6 +248,29 @@ private fun OnlineWorkspace(
         }
         if (user != null) accessEntry = null
         profileMenu = false
+    }
+    LaunchedEffect(businessRequest, sessionResolved, user?.id) {
+        val request = businessRequest ?: return@LaunchedEffect
+        if (!sessionResolved) return@LaunchedEffect
+        if (vm.matchesNotificationLink(request)) {
+            if (request.kind.startsWith("APPOINTMENT_")) {
+                calendarDay = null
+                requestedAppointmentId = request.targetId
+                selectTab(Routes.APPOINTMENTS)
+            } else {
+                requestedOrderId = request.targetId
+                openPurchasedOrders()
+            }
+            vm.refresh()
+        }
+        onBusinessRequestHandled()
+    }
+    LaunchedEffect(requestedAppointmentId, state.appointments, user?.id) {
+        val id = requestedAppointmentId ?: return@LaunchedEffect
+        val appointment = state.appointments.firstOrNull { it.id == id && (workshop || it.clientId == user?.id) }
+            ?: return@LaunchedEffect
+        calendarDay = appointmentDateUtcMillis(appointment.scheduledAtMillis, onlineWorkshopTimeZone)
+        requestedAppointmentId = null
     }
     LaunchedEffect(activeRoute) {
         if (activeRoute == Routes.HOME || activeRoute == CHECKOUT_ROUTE) vm.refresh()
@@ -335,6 +378,11 @@ private fun OnlineWorkspace(
                                     text = { Text("Mi Garaje") },
                                     onClick = { profileMenu = false; selectTab(Routes.PROFILE) }
                                 )
+                                DropdownMenuItem(
+                                    text = { Text("Notificaciones") },
+                                    leadingIcon = { Icon(Icons.Outlined.Notifications, contentDescription = null) },
+                                    onClick = { profileMenu = false; notificationSettings = true }
+                                )
                                 if (inventoryAccess != null) {
                                     DropdownMenuItem(
                                         text = { Text("Huella para Inventario") },
@@ -437,7 +485,7 @@ private fun OnlineWorkspace(
                             navigation = activeNavigation.back()
                         }
                     }
-                    Routes.ORDER_MANAGEMENT -> OnlineOrdersScreen(vm, state)
+                    Routes.ORDER_MANAGEMENT -> OnlineOrdersScreen(vm, state, requestedOrderId) { requestedOrderId = null }
                     Routes.PRODUCT_DETAIL -> when {
                         workshop && inventoryAccess == null -> OnlineConnectionNotice("Verificando el perfil del dueño…", working = true)
                         inventoryAccess?.locked == true -> OwnerInventoryLockedScreen(inventoryAccess)
@@ -512,7 +560,7 @@ private fun OnlineWorkspace(
                                 }
                             )
                         }
-                        if (activeRoute == Routes.HOME && client && sessionResolved && !profileMenu &&
+                        if (activeRoute == Routes.HOME && client && sessionResolved && !profileMenu && !showNotificationSettings &&
                             accessEntry == null && voiceSearch.draft == null && voiceSearch.error == null
                         ) {
                             val pending = pendingRatingPrompts(state.eligibleRatings, postponedRatings)
@@ -538,6 +586,12 @@ private fun OnlineWorkspace(
                     }
                 } }
             }
+        }
+    }
+    if (user != null && showNotificationSettings) {
+        OnlineNotificationSettings(vm, user, state.vehicles, onboarding = offerNotifications && !notificationSettings) {
+            notificationOfferClosed = true
+            notificationSettings = false
         }
     }
 }

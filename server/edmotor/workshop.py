@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_vali
 from .auth import require_owner, require_user
 from .commerce import lock_order_products
 from .db import get_db
+from .notifications import notify_workshop, publish_notification
 
 router = APIRouter(tags=["workshop"])
 
@@ -404,6 +405,7 @@ def create_appointment(body: AppointmentRequest, db: Database, user: Actor) -> A
             "UPDATE appointment_requests SET appointment_id = %s WHERE request_key = %s",
             (appointment["id"], request_key),
         )
+        notify_workshop(db, "APPOINTMENT_REQUESTED", appointment["id"], user["display_name"])
         return _appointment_dto(_appointment(db, appointment["id"], user))
 
 
@@ -455,6 +457,12 @@ def change_appointment(
             """,
             (status, scheduled_at, finished_at, now, appointment_id),
         )
+        revision = target["version"] + 1
+        if body.action in {"CONFIRM", "REJECT"}:
+            kind = "APPOINTMENT_ACCEPTED" if status == "CONFIRMED" else "APPOINTMENT_REJECTED"
+            publish_notification(db, target["client_id"], kind, appointment_id, revision=revision)
+        elif body.action == "RESCHEDULE" and not workshop:
+            notify_workshop(db, "APPOINTMENT_REQUESTED", appointment_id, user["display_name"], revision=revision)
         return _appointment_dto(_appointment(db, appointment_id, user))
 
 

@@ -17,6 +17,7 @@ from starlette.formparsers import MultiPartException, MultiPartParser
 
 from .auth import Bearer, CLIENT, WORKSHOP, require_owner, require_user
 from .db import get_db
+from .notifications import notify_workshop, publish_notification
 
 router = APIRouter(tags=["inventario y pedidos"])
 
@@ -39,7 +40,7 @@ _PRODUCT_FIELDS = (
     "id, version, name, description, category, price_cop, promotion_price_cop, stock, image_id, "
     "supplier_page_url, supplier_photo_url"
 )
-_ORDER_FIELDS = "id, status, client_name, total_cop, created_at, payment_method"
+_ORDER_FIELDS = "id, status, client_user_id, client_name, total_cop, created_at, payment_method"
 _ORDER_ITEM_FIELDS = "order_id, product_id, product_name, quantity, unit_price_cop"
 _ORDER_REJECTED = {"EdMotor-Order-Result": "rejected"}
 PAY_ON_PICKUP = "PAY_ON_PICKUP"
@@ -565,6 +566,8 @@ def save_order(
         items = read_order_items(db, [order["id"]])
         if checkout:
             change_order_stock(db, order["id"], direction=-1)
+        notify_workshop(db, "ORDER_REQUESTED", order["id"], user["display_name"])
+        if checkout:
             return order_with_inventory(db, order, items)
         return order_dto(order, items)
 
@@ -609,6 +612,10 @@ def decide_order(order_id: PositiveId, body: OrderDecision, db: Db, owner: Owner
                 WHERE id = %s RETURNING {_ORDER_FIELDS}""",
             (body.status, owner["id"], order_id),
         ).fetchone()
+        if body.status == "CONFIRMED":
+            publish_notification(db, order["client_user_id"], "ORDER_READY" if pickup else "ORDER_ACCEPTED", order_id)
+        elif body.status == "REJECTED":
+            publish_notification(db, order["client_user_id"], "ORDER_REJECTED", order_id)
         if confirms_legacy_order or restores_pickup_order:
             return order_with_inventory(db, order, items)
         return order_dto(order, items)

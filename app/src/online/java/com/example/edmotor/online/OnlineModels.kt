@@ -16,6 +16,14 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 data class OnlineUser(val id: Long, val username: String, val displayName: String, val role: String)
 
 data class OnlineMessage(val text: String, val isError: Boolean)
+
+internal data class OnlineBusinessEvent(
+    val id: Long,
+    val kind: String,
+    val targetId: Long,
+    val clientName: String?,
+    val createdAtMillis: Long
+)
 data class OnlineRatingError(val productId: Long, val text: String)
 data class OnlineOdometerResult(val vehicleId: Long, val error: String? = null)
 data class OnlineBaselineSaveResult(val vehicleId: Long, val service: String, val error: String? = null)

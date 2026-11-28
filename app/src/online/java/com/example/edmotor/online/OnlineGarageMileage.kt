@@ -1,6 +1,7 @@
 package com.example.edmotor.online
 
 import android.Manifest
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -91,6 +92,14 @@ internal fun latestPreventiveChanges(
 
 internal fun OnlineVehicle.mileageKey(profile: String) = "$profile:vehicle:$id"
 private val OnlineVehicle.mileageLabel get() = "$brand $model"
+
+internal fun setOnlineMileageAlerts(context: Context, profile: String, vehicles: List<OnlineVehicle>, enabled: Boolean) {
+    MileageReminderNotifier.setEnabled(context, profile, enabled)
+    if (enabled) vehicles.forEach {
+        val vehicleKey = it.mileageKey(profile)
+        MileageReminderNotifier.check(context, vehicleKey, GpsMileageTracker.totalMeters(context, vehicleKey))
+    }
+}
 
 @Composable
 internal fun SynchronizeOnlineMileage(vm: OnlineViewModel, state: OnlineState) {
@@ -202,14 +211,8 @@ internal fun OnlineGarageMileage(
     }
 
     fun updateAlerts(enabled: Boolean) {
-        MileageReminderNotifier.setEnabled(context, profile, enabled)
+        setOnlineMileageAlerts(context, profile, state.vehicles.filter { it.clientId == vehicle.clientId }, enabled)
         permissionRevision++
-        if (enabled) {
-            state.vehicles.filter { it.clientId == vehicle.clientId }.forEach {
-                val vehicleKey = it.mileageKey(profile)
-                MileageReminderNotifier.check(context, vehicleKey, GpsMileageTracker.totalMeters(context, vehicleKey))
-            }
-        }
     }
 
     val alertPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
