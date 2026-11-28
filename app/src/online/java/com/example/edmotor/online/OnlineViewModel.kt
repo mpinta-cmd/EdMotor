@@ -43,6 +43,9 @@ class OnlineViewModel(private val app: Application) : AndroidViewModel(app) {
     private val requests = Mutex()
     private var refreshJob: Job? = null
     private var notificationJob: Job? = null
+    private var statisticsJob: Job? = null
+    private val _statisticsState = MutableStateFlow(OnlineStatisticsState())
+    internal val statisticsState = _statisticsState.asStateFlow()
     private val imageMemory = object : LruCache<String, ByteArray>(16 * 1024 * 1024) {
         override fun sizeOf(key: String, value: ByteArray): Int = value.size
     }
@@ -136,6 +139,40 @@ class OnlineViewModel(private val app: Application) : AndroidViewModel(app) {
                 throw error
             } catch (error: Exception) {
                 if (unauthorized(error)) requestExpiration(session)
+                closeErrorResponse(error)
+            }
+        }
+    }
+
+    internal fun refreshStatistics(days: Int = _statisticsState.value.days) {
+        if (days !in setOf(1, 7, 30)) return
+        val service = api?.service ?: return
+        val session = liveSession?.takeIf { it.user.role == UserRole.WORKSHOP.name } ?: return
+        val current = _statisticsState.value
+        if (days == current.days && statisticsJob?.isActive == true) return
+        statisticsJob?.cancel()
+        _statisticsState.value = if (days == current.days) {
+            current.copy(loading = true, error = null)
+        } else {
+            OnlineStatisticsState(days = days, loading = true)
+        }
+        statisticsJob = viewModelScope.launch {
+            try {
+                val data = service.statistics(session.auth, days)
+                if (liveSession === session) _statisticsState.value = OnlineStatisticsState(days = days, data = data)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                if (liveSession === session) {
+                    if (unauthorized(error)) {
+                        _statisticsState.value = OnlineStatisticsState(days = days)
+                        requestExpiration(session)
+                    } else {
+                        _statisticsState.update {
+                            it.copy(loading = false, error = "No pudimos actualizar las estadísticas.")
+                        }
+                    }
+                }
                 closeErrorResponse(error)
             }
         }
@@ -803,6 +840,8 @@ class OnlineViewModel(private val app: Application) : AndroidViewModel(app) {
 
     private fun resetSession() {
         notificationJob?.cancel()
+        statisticsJob?.cancel()
+        _statisticsState.value = OnlineStatisticsState()
         api?.project?.let { OnlineBusinessNotifications.deactivate(app, it) }
         GpsMileageTracker.stop(app)
         liveSession?.let { session ->

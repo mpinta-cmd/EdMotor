@@ -3,6 +3,7 @@ package com.example.edmotor.online
 import com.example.edmotor.model.UserRole
 import com.example.edmotor.navigation.Routes
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class OnlineNavigationTest {
@@ -52,5 +53,19 @@ class OnlineNavigationTest {
         val orders = OnlineNavigation(PURCHASE_RECEIPT_ROUTE).back()
         assertEquals(Routes.ORDER_MANAGEMENT, orders.route)
         assertEquals(Routes.PROFILE, orders.back().route)
+    }
+
+    @Test
+    fun statisticsRequireAVerifiedOwnerAndAreRemovedFromClientHistory() {
+        assertTrue(requiresVerifiedSession(Routes.STATISTICS))
+        val statistics = OnlineNavigation().open(Routes.STATISTICS)
+        val resolved = OnlineSessionResolution.RESOLVED
+        assertEquals(statistics, statistics.forSession(resolved, UserRole.WORKSHOP.name, hasProduct = false))
+        assertEquals(Routes.HOME, statistics.forSession(resolved, UserRole.CLIENT.name, hasProduct = false).route)
+        assertEquals(Routes.HOME, statistics.forSession(resolved, null, hasProduct = false).route)
+
+        val detail = statistics.open(Routes.PRODUCT_DETAIL)
+        val clientDetail = detail.forSession(resolved, UserRole.CLIENT.name, hasProduct = true)
+        assertEquals(Routes.HOME, clientDetail.back().route)
     }
 }

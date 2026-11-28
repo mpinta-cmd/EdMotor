@@ -43,6 +43,7 @@ object Routes {
     // ==========================================
 
     const val ORDER_MANAGEMENT = "administrarPedidos"
+    const val STATISTICS = "estadisticasTaller"
 
     // ==========================================
     // MANTENIMIENTOS

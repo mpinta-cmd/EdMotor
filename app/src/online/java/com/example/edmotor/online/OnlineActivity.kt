@@ -142,6 +142,7 @@ private fun OnlineWorkspace(
     val user = state.user
     val workshop = user?.role == UserRole.WORKSHOP.name
     val client = user?.role == UserRole.CLIENT.name
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
     var navigation by rememberSaveable(stateSaver = OnlineNavigation.Saver) { mutableStateOf(OnlineNavigation()) }
     var detailProductId by rememberSaveable { mutableStateOf<Long?>(null) }
     var receiptOrderId by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -173,11 +174,20 @@ private fun OnlineWorkspace(
         rememberOwnerInventoryAccess(
             sessionIdentity = ownerSession,
             profileScope = vm.onlineProfileScope(user?.id),
-            inventoryOpen = activeRoute == Routes.HOME || inProductDetail,
+            inventoryOpen = activeRoute == Routes.HOME || activeRoute == Routes.STATISTICS || inProductDetail,
             isCurrentSession = vm::isInventoryOwnerSession,
             confirmPassword = vm::confirmInventoryOwnerPassword
         )
     } else null
+    val statisticsVisible = activeRoute == Routes.STATISTICS && sessionResolved && workshop && inventoryAccess?.locked == false
+    LaunchedEffect(statisticsVisible, lifecycle, ownerSession) {
+        if (statisticsVisible) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (isActive) {
+                vm.refreshStatistics()
+                delay(30_000)
+            }
+        }
+    }
     val catalogSync = state.syncStatus(OnlineResource.CATALOG)
     val showingReferenceCatalog = activeRoute == Routes.HOME && state.hasReferenceCatalog
     val showingReferenceDetail = inProductDetail && (detailProductId ?: 0L) < 0L
@@ -357,8 +367,11 @@ private fun OnlineWorkspace(
                             }
                         }
                     } else {
-                        IconButton(onClick = vm::refresh, enabled = !state.busy) {
-                            Icon(Icons.Outlined.Refresh, "Actualizar datos")
+                        IconButton(
+                            onClick = { if (statisticsVisible) vm.refreshStatistics() else vm.refresh() },
+                            enabled = !state.busy
+                        ) {
+                            Icon(Icons.Outlined.Refresh, if (statisticsVisible) "Actualizar estadísticas" else "Actualizar datos")
                         }
                     }
                     Box {
@@ -417,6 +430,7 @@ private fun OnlineWorkspace(
                 currentRoute = activeRoute,
                 pendingOrderCount = if (workshop) state.orders.count { it.status == "PENDING" } else 0,
                 pendingAppointmentCount = if (workshop) state.appointments.count { it.status == "PENDING" } else 0,
+                showOwnerStatistics = workshop && sessionResolved,
                 onNavigate = ::selectTab
             )
         },
@@ -486,6 +500,23 @@ private fun OnlineWorkspace(
                         }
                     }
                     Routes.ORDER_MANAGEMENT -> OnlineOrdersScreen(vm, state, requestedOrderId) { requestedOrderId = null }
+                    Routes.STATISTICS -> when {
+                        !workshop || inventoryAccess == null -> OnlineConnectionNotice("Verificando el perfil del dueño…", working = true)
+                        inventoryAccess.locked -> OwnerInventoryLockedScreen(inventoryAccess)
+                        else -> {
+                            val statistics by vm.statisticsState.collectAsStateWithLifecycle()
+                            OnlineStatisticsScreen(
+                                state = statistics,
+                                onDaysChange = { vm.refreshStatistics(it) },
+                                onRetry = { vm.refreshStatistics() },
+                                onOpenProduct = { productId ->
+                                    detailProductId = productId
+                                    openRoute(Routes.PRODUCT_DETAIL)
+                                    if (state.products.none { it.id == productId }) vm.refresh()
+                                }
+                            )
+                        }
+                    }
                     Routes.PRODUCT_DETAIL -> when {
                         workshop && inventoryAccess == null -> OnlineConnectionNotice("Verificando el perfil del dueño…", working = true)
                         inventoryAccess?.locked == true -> OwnerInventoryLockedScreen(inventoryAccess)

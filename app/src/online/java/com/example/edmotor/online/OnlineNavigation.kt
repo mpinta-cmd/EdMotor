@@ -56,12 +56,13 @@ internal data class OnlineNavigation(
 }
 
 internal fun requiresVerifiedSession(route: String): Boolean = when (route) {
-    Routes.ORDER_MANAGEMENT, CHECKOUT_ROUTE, PURCHASE_RECEIPT_ROUTE -> true
+    Routes.ORDER_MANAGEMENT, Routes.STATISTICS, CHECKOUT_ROUTE, PURCHASE_RECEIPT_ROUTE -> true
     else -> false
 }
 
 private fun allowedRoute(route: String, role: String?, hasProduct: Boolean): String = when {
     route == Routes.PRODUCT_DETAIL && !hasProduct -> Routes.HOME
+    route == Routes.STATISTICS && role != UserRole.WORKSHOP.name -> Routes.HOME
     role == UserRole.WORKSHOP.name &&
         (route == Routes.CAR || route == CHECKOUT_ROUTE || route == PURCHASE_RECEIPT_ROUTE) -> Routes.HOME
     role == null && route == CHECKOUT_ROUTE -> Routes.CAR

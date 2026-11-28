@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.DirectionsCar
@@ -66,6 +67,7 @@ private val tabs = listOf(
     EdMotorTab(Routes.PROFILE, "Mi Garaje", Icons.Outlined.DirectionsCar),
     EdMotorTab(Routes.APPOINTMENTS, "Citas", Icons.Outlined.CalendarMonth)
 )
+private val ownerTabs = tabs + EdMotorTab(Routes.STATISTICS, "Estadísticas", Icons.Outlined.BarChart)
 
 private val iconSize = 24.dp
 private val tabHorizontalPadding = 4.dp
@@ -81,10 +83,12 @@ fun EdMotorBottomBar(
     currentRoute: String?,
     pendingOrderCount: Int = 0,
     pendingAppointmentCount: Int = 0,
+    showOwnerStatistics: Boolean = false,
     onNavigate: (String) -> Unit
 ) {
+    val visibleTabs = if (showOwnerStatistics) ownerTabs else tabs
     val activeRoute = if (currentRoute == Routes.ORDER_MANAGEMENT) Routes.PROFILE else currentRoute
-    val activeIndex = tabs.indexOfFirst { it.route == activeRoute }
+    val activeIndex = visibleTabs.indexOfFirst { it.route == activeRoute }
     val colors = MaterialTheme.colorScheme
     val labelStyle = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.sp)
     val badgeStyle = labelStyle.copy(fontWeight = FontWeight.Bold)
@@ -92,7 +96,7 @@ fun EdMotorBottomBar(
     val iconLaneHeight = maxOf(28.dp, with(density) { badgeStyle.lineHeight.toDp() } + badgeVerticalPadding * 2)
     val tabsState = rememberLazyListState(initialFirstVisibleItemIndex = activeIndex.coerceAtLeast(0))
 
-    LaunchedEffect(activeIndex) {
+    LaunchedEffect(activeIndex, showOwnerStatistics) {
         if (activeIndex >= 0) {
             val layout = tabsState.layoutInfo
             val isFullyVisible = layout.visibleItemsInfo.any { item ->
@@ -120,7 +124,7 @@ fun EdMotorBottomBar(
             shadowElevation = 5.dp
         ) {
             BoxWithConstraints(Modifier.padding(dockPadding)) {
-                val minTabWidth = maxOf(48.dp, (maxWidth - tabGap * (tabs.size - 1)) / tabs.size)
+                val minTabWidth = maxOf(48.dp, (maxWidth - tabGap * (visibleTabs.size - 1)) / visibleTabs.size)
 
                 LazyRow(
                     modifier = Modifier.fillMaxWidth().selectableGroup(),
@@ -128,7 +132,7 @@ fun EdMotorBottomBar(
                     horizontalArrangement = Arrangement.spacedBy(tabGap),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    items(tabs, key = { it.route }) { tab ->
+                    items(visibleTabs, key = { it.route }) { tab ->
                         val count = when (tab.route) {
                             Routes.PROFILE -> pendingOrderCount
                             Routes.APPOINTMENTS -> pendingAppointmentCount
