@@ -21,9 +21,12 @@ class OnlineNavigationTest {
     }
 
     @Test
-    fun ordersReturnToRatingsWhenOpenedFromTheirLink() {
-        val ratings = OnlineNavigation(Routes.RATINGS)
-        assertEquals(ratings, ratings.open(Routes.ORDER_MANAGEMENT).back())
+    fun legacyRatingsRouteAndItsOrderHistoryReturnToHome() {
+        val ratings = OnlineNavigation("Calificar")
+        assertEquals(OnlineNavigation(), ratings.forSession(OnlineSessionResolution.RESTORING, null, false))
+        val orders = ratings.open(Routes.ORDER_MANAGEMENT)
+            .forSession(OnlineSessionResolution.RESOLVED, UserRole.CLIENT.name, false)
+        assertEquals(OnlineNavigation(), orders.back())
     }
 
     @Test

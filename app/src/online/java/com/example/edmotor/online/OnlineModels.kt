@@ -16,6 +16,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 data class OnlineUser(val id: Long, val username: String, val displayName: String, val role: String)
 
 data class OnlineMessage(val text: String, val isError: Boolean)
+data class OnlineRatingError(val productId: Long, val text: String)
 
 enum class OnlineResource { CATALOG, ORDERS, VEHICLES, APPOINTMENTS, MAINTENANCE, RATINGS }
 
@@ -43,6 +44,7 @@ data class OnlineState(
     val checkoutReceiptId: Long? = null,
     val orders: List<OnlineOrder> = emptyList(),
     val eligibleRatings: List<OnlineRatingItem> = emptyList(),
+    val ratingError: OnlineRatingError? = null,
     val vehicles: List<OnlineVehicle> = emptyList(),
     val appointments: List<OnlineAppointment> = emptyList(),
     val maintenance: List<OnlineMaintenance> = emptyList(),

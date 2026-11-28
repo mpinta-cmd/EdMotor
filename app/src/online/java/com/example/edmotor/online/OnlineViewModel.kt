@@ -453,7 +453,11 @@ class OnlineViewModel(private val app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun rateProduct(productId: Long, stars: Int) = mutateSession("Calificación guardada.") { session ->
+    fun rateProduct(productId: Long, stars: Int) = mutateSession(
+        "Calificación guardada.",
+        onFailure = { message -> _state.update { it.copy(ratingError = OnlineRatingError(productId, message)) } }
+    ) { session ->
+        clearRatingError(productId)
         if (session.user.role != UserRole.CLIENT.name) {
             throw OnlineInputError("Entra con tu cuenta de cliente para calificar el repuesto.")
         }
@@ -481,6 +485,10 @@ class OnlineViewModel(private val app: Application) : AndroidViewModel(app) {
                 }
             )
         }
+    }
+
+    fun clearRatingError(productId: Long) {
+        _state.update { if (it.ratingError?.productId == productId) it.copy(ratingError = null) else it }
     }
 
     fun createVehicle(brand: String, model: String, year: Int, plate: String, onCreated: () -> Unit = {}) =
@@ -563,14 +571,15 @@ class OnlineViewModel(private val app: Application) : AndroidViewModel(app) {
     private fun mutateSession(
         message: String,
         onSaved: () -> Unit = {},
+        onFailure: ((String) -> Unit)? = null,
         operation: suspend (LiveSession) -> Unit
-    ) = runAction {
+    ) = runAction(onFailure) {
         operation(requireSession())
         showMessage(message, false)
         return@runAction { onSaved(); refresh() }
     }
 
-    private fun runAction(action: suspend () -> (() -> Unit)?) {
+    private fun runAction(onFailure: ((String) -> Unit)? = null, action: suspend () -> (() -> Unit)?) {
         if (api == null || _state.value.busy) return
         _state.update { it.copy(busy = true, message = null) }
         refreshJob?.cancel()
@@ -583,8 +592,12 @@ class OnlineViewModel(private val app: Application) : AndroidViewModel(app) {
                     } catch (error: CancellationException) {
                         throw error
                     } catch (error: Exception) {
-                        if (unauthorized(error) && liveSession != null) expireSession()
-                        else showMessage(onlineError(error), true)
+                        if (unauthorized(error) && liveSession != null) {
+                            expireSession()
+                        } else {
+                            val message = onlineError(error)
+                            if (onFailure == null) showMessage(message, true) else onFailure(message)
+                        }
                         closeErrorResponse(error)
                         needsRefresh = liveSession != null && (
                             _state.value.pendingOrder != null || (error as? HttpException)?.code() in setOf(404, 409, 410)

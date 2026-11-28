@@ -35,9 +35,13 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -240,6 +244,9 @@ private fun OnlineCartLine(
 @Composable
 internal fun OnlineOrdersScreen(vm: OnlineViewModel, state: OnlineState) {
     val workshop = state.user?.role == UserRole.WORKSHOP.name
+    val ratingsByProduct = remember(state.eligibleRatings) { state.eligibleRatings.associateBy { it.productId } }
+    var ratingProductId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var previousStars by rememberSaveable { mutableIntStateOf(0) }
     val orders = remember(state.orders, workshop) {
         state.orders.sortedWith(
             compareByDescending<OnlineOrder> { workshop && it.status == OrderStatus.PENDING }
@@ -268,10 +275,37 @@ internal fun OnlineOrdersScreen(vm: OnlineViewModel, state: OnlineState) {
                 order = order,
                 workshop = workshop,
                 busy = state.busy,
+                ratingsByProduct = ratingsByProduct,
+                onOpenRating = { rating ->
+                    previousStars = rating.myRating ?: 0
+                    vm.clearRatingError(rating.productId)
+                    ratingProductId = rating.productId
+                },
                 onAccept = { vm.decideOrder(order.id, OrderStatus.CONFIRMED) },
                 onReject = { vm.decideOrder(order.id, OrderStatus.REJECTED) },
                 onComplete = { vm.decideOrder(order.id, OrderStatus.COMPLETED) }
             )
+        }
+    }
+
+    val rating = ratingsByProduct[ratingProductId]
+    if (rating != null) {
+        if ((rating.myRating ?: 0) == previousStars) {
+            key(rating.productId) {
+                OnlineRatingPrompt(
+                    rating = rating,
+                    pendingCount = 1,
+                    busy = state.busy,
+                    errorMessage = state.ratingError?.takeIf { it.productId == rating.productId }?.text,
+                    onDismiss = {
+                        vm.clearRatingError(rating.productId)
+                        ratingProductId = null
+                    },
+                    onRate = { stars -> vm.rateProduct(rating.productId, stars) }
+                )
+            }
+        } else {
+            LaunchedEffect(rating.productId, rating.myRating) { ratingProductId = null }
         }
     }
 }
@@ -281,6 +315,8 @@ private fun OnlineOrderCard(
     order: OnlineOrder,
     workshop: Boolean,
     busy: Boolean,
+    ratingsByProduct: Map<Long, OnlineRatingItem>,
+    onOpenRating: (OnlineRatingItem) -> Unit,
     onAccept: () -> Unit,
     onReject: () -> Unit,
     onComplete: () -> Unit
@@ -337,6 +373,13 @@ private fun OnlineOrderCard(
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.onSurfaceVariant
                         )
+                        if (!workshop && pickup && order.status == OrderStatus.COMPLETED) {
+                            ratingsByProduct[item.productId]?.let { rating ->
+                                TextButton(onClick = { onOpenRating(rating) }, enabled = !busy) {
+                                    Text(if (rating.myRating == null) "Calificar repuesto" else "Editar calificación")
+                                }
+                            }
+                        }
                     }
                     Text(onlinePrice(item.unitPriceCop.toBigInteger() * item.quantity.toBigInteger()))
                 }

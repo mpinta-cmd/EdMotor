@@ -107,6 +107,8 @@ private fun OnlineWorkspace(vm: OnlineViewModel, state: OnlineState) {
     var accessEntry by rememberSaveable { mutableStateOf<AccessEntry?>(null) }
     var screenOwnerId by rememberSaveable { mutableStateOf<Long?>(null) }
     var screenSessionVersion by rememberSaveable { mutableIntStateOf(0) }
+    var postponedRatings by rememberSaveable(screenSessionVersion) { mutableStateOf(arrayListOf<String>()) }
+    var shownRatingKey by rememberSaveable(screenSessionVersion) { mutableStateOf<String?>(null) }
     var profileMenu by remember { mutableStateOf(false) }
     val snackbars = remember { SnackbarHostState() }
     val screenState = key(screenSessionVersion) { rememberSaveableStateHolder() }
@@ -139,8 +141,6 @@ private fun OnlineWorkspace(vm: OnlineViewModel, state: OnlineState) {
             "No pudimos actualizar el catálogo.".takeIf { catalogSync.unavailable && !showingReferenceDetail }
         Routes.ORDER_MANAGEMENT -> "No pudimos actualizar los pedidos."
             .takeIf { state.syncStatus(OnlineResource.ORDERS).unavailable }
-        Routes.RATINGS -> "No pudimos actualizar los repuestos para calificar."
-            .takeIf { state.syncStatus(OnlineResource.RATINGS).unavailable }
         Routes.PROFILE -> when {
             state.syncStatus(OnlineResource.VEHICLES).unavailable -> "No pudimos actualizar los vehículos."
             state.syncStatus(OnlineResource.MAINTENANCE).unavailable -> "No pudimos actualizar el historial de mantenimiento."
@@ -196,7 +196,7 @@ private fun OnlineWorkspace(vm: OnlineViewModel, state: OnlineState) {
         profileMenu = false
     }
     LaunchedEffect(activeRoute) {
-        if (activeRoute in setOf(Routes.HOME, CHECKOUT_ROUTE, Routes.RATINGS)) vm.refresh()
+        if (activeRoute == Routes.HOME || activeRoute == CHECKOUT_ROUTE) vm.refresh()
     }
     LaunchedEffect(state.checkoutReceiptId) {
         val orderId = state.checkoutReceiptId ?: return@LaunchedEffect
@@ -335,7 +335,6 @@ private fun OnlineWorkspace(vm: OnlineViewModel, state: OnlineState) {
                 currentRoute = activeRoute,
                 pendingOrderCount = if (workshop) state.orders.count { it.status == "PENDING" } else 0,
                 pendingAppointmentCount = if (workshop) state.appointments.count { it.status == "PENDING" } else 0,
-                showRatings = client,
                 onNavigate = ::selectTab
             )
         },
@@ -403,11 +402,6 @@ private fun OnlineWorkspace(vm: OnlineViewModel, state: OnlineState) {
                         }
                     }
                     Routes.ORDER_MANAGEMENT -> OnlineOrdersScreen(vm, state)
-                    Routes.RATINGS -> OnlineRatingsScreen(
-                        state,
-                        onRate = vm::rateProduct,
-                        onOpenOrders = { openRoute(Routes.ORDER_MANAGEMENT) }
-                    )
                     Routes.PRODUCT_DETAIL -> when {
                         workshop && inventoryAccess == null -> OnlineConnectionNotice("Verificando el perfil del dueño…", working = true)
                         inventoryAccess?.locked == true -> OwnerInventoryLockedScreen(inventoryAccess)
@@ -481,6 +475,29 @@ private fun OnlineWorkspace(vm: OnlineViewModel, state: OnlineState) {
                                     openRoute(Routes.PRODUCT_DETAIL)
                                 }
                             )
+                        }
+                        if (activeRoute == Routes.HOME && client && sessionResolved && !profileMenu &&
+                            accessEntry == null && voiceSearch.draft == null && voiceSearch.error == null
+                        ) {
+                            val pending = pendingRatingPrompts(state.eligibleRatings, postponedRatings)
+                            val rating = pending.activeRatingPrompt(shownRatingKey, state.busy)
+                            if (rating != null) {
+                                LaunchedEffect(rating.ratingPromptKey) { shownRatingKey = rating.ratingPromptKey }
+                                key(rating.ratingPromptKey) {
+                                    OnlineRatingPrompt(
+                                        rating = rating,
+                                        pendingCount = pending.size,
+                                        busy = state.busy,
+                                        errorMessage = state.ratingError?.takeIf { it.productId == rating.productId }?.text,
+                                        onDismiss = {
+                                            vm.clearRatingError(rating.productId)
+                                            postponedRatings = ArrayList(postponedRatings + pending.map { it.ratingPromptKey })
+                                            shownRatingKey = null
+                                        },
+                                        onRate = { stars -> vm.rateProduct(rating.productId, stars) }
+                                    )
+                                }
+                            }
                         }
                     }
                 } }

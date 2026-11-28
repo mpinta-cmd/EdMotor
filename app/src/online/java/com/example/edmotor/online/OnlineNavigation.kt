@@ -6,6 +6,7 @@ import com.example.edmotor.navigation.Routes
 
 internal const val CHECKOUT_ROUTE = "finalizarCompra"
 internal const val PURCHASE_RECEIPT_ROUTE = "compraConfirmada"
+private const val RETIRED_RATINGS_ROUTE = "Calificar"
 
 internal data class OnlineNavigation(
     val route: String = Routes.HOME,
@@ -33,9 +34,16 @@ internal data class OnlineNavigation(
         role: String?,
         hasProduct: Boolean
     ): OnlineNavigation {
-        if (resolution != OnlineSessionResolution.RESOLVED) return this
-        val destination = allowedRoute(route, role, hasProduct)
-        val history = origins.filter { it != destination && allowedRoute(it, role, hasProduct) == it }
+        val restored = when {
+            route == RETIRED_RATINGS_ROUTE -> OnlineNavigation()
+            RETIRED_RATINGS_ROUTE in origins -> copy(
+                origins = origins.map { if (it == RETIRED_RATINGS_ROUTE) Routes.HOME else it }.distinct()
+            )
+            else -> this
+        }
+        if (resolution != OnlineSessionResolution.RESOLVED) return restored
+        val destination = allowedRoute(restored.route, role, hasProduct)
+        val history = restored.origins.filter { it != destination && allowedRoute(it, role, hasProduct) == it }
         return OnlineNavigation(destination, history)
     }
 
@@ -48,12 +56,11 @@ internal data class OnlineNavigation(
 }
 
 internal fun requiresVerifiedSession(route: String): Boolean = when (route) {
-    Routes.RATINGS, Routes.ORDER_MANAGEMENT, CHECKOUT_ROUTE, PURCHASE_RECEIPT_ROUTE -> true
+    Routes.ORDER_MANAGEMENT, CHECKOUT_ROUTE, PURCHASE_RECEIPT_ROUTE -> true
     else -> false
 }
 
 private fun allowedRoute(route: String, role: String?, hasProduct: Boolean): String = when {
-    route == Routes.RATINGS && role != UserRole.CLIENT.name -> Routes.HOME
     route == Routes.PRODUCT_DETAIL && !hasProduct -> Routes.HOME
     role == UserRole.WORKSHOP.name &&
         (route == Routes.CAR || route == CHECKOUT_ROUTE || route == PURCHASE_RECEIPT_ROUTE) -> Routes.HOME
