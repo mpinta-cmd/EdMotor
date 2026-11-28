@@ -120,15 +120,23 @@ class MaintenanceRequest(WorkshopRequest):
     nextTimingBeltChangeKm: OdometerKm | None = None
 
 
+class WalkInMaintenanceRequest(MaintenanceRequest):
+    requestId: UUID
+    serviceType: LabelText
+    performedAtMillis: TimestampMillis | None = None
+
+
 class MaintenanceDto(BaseModel):
     id: int
-    appointmentId: int
+    appointmentId: int | None
     vehicleId: int
+    serviceType: str
     summary: str
     mileageKm: int | None
     nextOilChangeKm: int | None
     nextTimingBeltChangeKm: int | None
     createdAtMillis: int
+    performedAtMillis: int
 
 
 APPOINTMENT_FIELDS = """
@@ -142,12 +150,11 @@ APPOINTMENT_SELECT = f"""
     JOIN vehicles v ON v.id = a.vehicle_id
     JOIN users u ON u.id = a.client_id
 """
-MAINTENANCE_SELECT = """
-    SELECT m.id, m.appointment_id, a.vehicle_id, m.summary, m.mileage_km,
-           m.next_oil_change_km, m.next_timing_belt_change_km, m.created_at
-    FROM maintenance_reports m
-    JOIN appointments a ON a.id = m.appointment_id
+MAINTENANCE_FIELDS = """
+    id, appointment_id, vehicle_id, service_type, summary, mileage_km,
+    next_oil_change_km, next_timing_belt_change_km, created_at, performed_at
 """
+MAINTENANCE_SELECT = f"SELECT {MAINTENANCE_FIELDS} FROM maintenance_reports"
 
 
 def _require_client(user: dict) -> None:
@@ -189,6 +196,7 @@ def _appointment_dto(row: dict) -> AppointmentDto:
 def _maintenance_dto(row: dict) -> MaintenanceDto:
     return MaintenanceDto(
         id=row["id"], appointmentId=row["appointment_id"], vehicleId=row["vehicle_id"],
+        serviceType=row["service_type"], performedAtMillis=_millis(row["performed_at"]),
         summary=row["summary"], mileageKm=row["mileage_km"], nextOilChangeKm=row["next_oil_change_km"],
         nextTimingBeltChangeKm=row["next_timing_belt_change_km"], createdAtMillis=_millis(row["created_at"]),
     )
@@ -436,58 +444,115 @@ def list_maintenance(db: Database, user: Actor) -> list[MaintenanceDto]:
     client_id = _client_scope(user)
     rows = db.execute(
         MAINTENANCE_SELECT + """
-        WHERE (%s::bigint IS NULL OR a.client_id = %s)
-        ORDER BY m.created_at DESC, m.id DESC
+        WHERE (%s::bigint IS NULL OR vehicle_id IN (SELECT id FROM vehicles WHERE client_id = %s))
+        ORDER BY created_at DESC, id DESC
         """,
         (client_id, client_id),
     ).fetchall()
     return [_maintenance_dto(row) for row in rows]
 
 
+def _check_maintenance_mileage(body: MaintenanceRequest) -> None:
+    for next_change in (body.nextOilChangeKm, body.nextTimingBeltChangeKm):
+        if next_change is not None and (body.mileageKm is None or next_change <= body.mileageKm):
+            raise HTTPException(422, "El kilometraje del próximo cambio debe superar el kilometraje del servicio.")
+
+
+def _same_maintenance_details(row: dict, body: MaintenanceRequest) -> bool:
+    return (
+        row["summary"] == body.summary
+        and row["mileage_km"] == body.mileageKm
+        and row["next_oil_change_km"] == body.nextOilChangeKm
+        and row["next_timing_belt_change_km"] == body.nextTimingBeltChangeKm
+    )
+
+
+def _raise_vehicle_odometer(db: Connection, vehicle_id: int, mileage_km: int | None) -> None:
+    if mileage_km is not None:
+        db.execute(
+            """
+            UPDATE vehicles
+            SET odometer_km = %s, odometer_updated_at = clock_timestamp()
+            WHERE id = %s AND (odometer_km IS NULL OR odometer_km < %s)
+            """,
+            (mileage_km, vehicle_id, mileage_km),
+        )
+
+
 @router.post("/appointments/{appointment_id}/maintenance", status_code=201)
 def create_maintenance(
     appointment_id: ResourceId, body: MaintenanceRequest, db: Database, owner: Owner,
 ) -> MaintenanceDto:
-    for next_change in (body.nextOilChangeKm, body.nextTimingBeltChangeKm):
-        if next_change is not None and (body.mileageKm is None or next_change <= body.mileageKm):
-            raise HTTPException(422, "El kilometraje del próximo cambio debe superar el kilometraje del servicio.")
+    _check_maintenance_mileage(body)
     with db.transaction():
         appointment = _appointment(db, appointment_id, owner, lock=True)
         if appointment["status"] != "COMPLETED":
             raise HTTPException(409, "Termina la cita antes de registrar su mantenimiento.")
         previous = db.execute(
-            MAINTENANCE_SELECT + " WHERE m.appointment_id = %s",
+            MAINTENANCE_SELECT + " WHERE appointment_id = %s",
             (appointment_id,),
         ).fetchone()
         if previous is not None:
-            if (
-                previous["summary"] != body.summary
-                or previous["mileage_km"] != body.mileageKm
-                or previous["next_oil_change_km"] != body.nextOilChangeKm
-                or previous["next_timing_belt_change_km"] != body.nextTimingBeltChangeKm
-            ):
+            if not _same_maintenance_details(previous, body):
                 raise HTTPException(409, "Esta cita ya tiene un mantenimiento registrado.")
             return _maintenance_dto(previous)
 
         row = db.execute(
-            """
+            f"""
             INSERT INTO maintenance_reports(
-                appointment_id, summary, mileage_km, next_oil_change_km, next_timing_belt_change_km, created_at
+                appointment_id, vehicle_id, service_type, summary, mileage_km,
+                next_oil_change_km, next_timing_belt_change_km, created_at, performed_at
             )
-            VALUES (%s, %s, %s, %s, %s, %s)
-            RETURNING id, appointment_id, summary, mileage_km,
-                      next_oil_change_km, next_timing_belt_change_km, created_at
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+            RETURNING {MAINTENANCE_FIELDS}
             """,
-            (appointment_id, body.summary, body.mileageKm, body.nextOilChangeKm,
-             body.nextTimingBeltChangeKm, datetime.now(UTC)),
+            (appointment_id, appointment["vehicle_id"], appointment["service_type"], body.summary, body.mileageKm,
+             body.nextOilChangeKm, body.nextTimingBeltChangeKm, datetime.now(UTC), appointment["finished_at"]),
         ).fetchone()
-        if body.mileageKm is not None:
-            db.execute(
-                """
-                UPDATE vehicles
-                SET odometer_km = %s, odometer_updated_at = clock_timestamp()
-                WHERE id = %s AND (odometer_km IS NULL OR odometer_km < %s)
-                """,
-                (body.mileageKm, appointment["vehicle_id"], body.mileageKm),
+        _raise_vehicle_odometer(db, appointment["vehicle_id"], body.mileageKm)
+        return _maintenance_dto(row)
+
+
+@router.post("/vehicles/{vehicle_id}/maintenance", status_code=201)
+def create_walk_in_maintenance(
+    vehicle_id: ResourceId, body: WalkInMaintenanceRequest, db: Database, owner: Owner,
+) -> MaintenanceDto:
+    _check_maintenance_mileage(body)
+    if body.serviceType not in SERVICES:
+        raise HTTPException(422, "Selecciona un servicio válido.")
+    now = datetime.now(UTC)
+    performed_at = now if body.performedAtMillis is None else EPOCH + timedelta(milliseconds=body.performedAtMillis)
+    if performed_at > now:
+        raise HTTPException(422, "La fecha del mantenimiento no puede estar en el futuro.")
+    with db.transaction():
+        vehicle = db.execute("SELECT id FROM vehicles WHERE id = %s FOR UPDATE", (vehicle_id,)).fetchone()
+        if vehicle is None:
+            raise HTTPException(404, "No se encontró el vehículo.")
+
+        row = db.execute(
+            f"""
+            INSERT INTO maintenance_reports(
+                request_id, vehicle_id, service_type, summary, mileage_km,
+                next_oil_change_km, next_timing_belt_change_km, created_at, performed_at
             )
-        return _maintenance_dto({**row, "vehicle_id": appointment["vehicle_id"]})
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+            ON CONFLICT (request_id) DO NOTHING
+            RETURNING {MAINTENANCE_FIELDS}
+            """,
+            (body.requestId, vehicle_id, body.serviceType, body.summary, body.mileageKm,
+             body.nextOilChangeKm, body.nextTimingBeltChangeKm, now, performed_at),
+        ).fetchone()
+        if row is None:
+            previous = db.execute(MAINTENANCE_SELECT + " WHERE request_id = %s", (body.requestId,)).fetchone()
+            expected_time = previous["created_at"] if body.performedAtMillis is None else performed_at
+            if (
+                previous["vehicle_id"] != vehicle_id
+                or previous["service_type"] != body.serviceType
+                or previous["performed_at"] != expected_time
+                or not _same_maintenance_details(previous, body)
+            ):
+                raise HTTPException(409, "El identificador ya corresponde a otro informe de mantenimiento.")
+            return _maintenance_dto(previous)
+
+        _raise_vehicle_odometer(db, vehicle_id, body.mileageKm)
+        return _maintenance_dto(row)

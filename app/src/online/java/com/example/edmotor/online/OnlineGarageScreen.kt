@@ -33,6 +33,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -60,6 +61,7 @@ import com.example.edmotor.ui.screens.GarageIconTile
 import com.example.edmotor.ui.screens.formatAppointmentDateTime
 import java.util.Calendar
 import java.util.Locale
+import java.util.UUID
 
 @Composable
 internal fun OnlineGarageScreen(
@@ -87,7 +89,24 @@ internal fun OnlineGarageScreen(
     var showVehicleForm by rememberSaveable(user.id) { mutableStateOf(false) }
     var submittedVehicle by rememberSaveable(user.id) { mutableStateOf(false) }
     var historyVehicleId by rememberSaveable(user.id) { mutableStateOf<Long?>(null) }
+    var directVehicleId by rememberSaveable(user.id) { mutableStateOf<Long?>(null) }
+    var directRequestId by rememberSaveable(user.id) { mutableStateOf<String?>(null) }
     val historyVehicle = visibleVehicles.firstOrNull { it.id == historyVehicleId }
+    val directVehicle = visibleVehicles.firstOrNull { isWorkshop && it.id == directVehicleId }
+    val directResult = state.directMaintenanceResult?.takeIf { it.requestId == directRequestId }
+
+    fun finishDirectMaintenance() {
+        directRequestId?.let(vm::clearDirectMaintenanceResult)
+        directRequestId = null
+        directVehicleId = null
+    }
+
+    LaunchedEffect(directResult) {
+        if (directVehicle != null && directResult != null && directResult.error == null) {
+            historyVehicleId = directVehicle.id
+            finishDirectMaintenance()
+        }
+    }
 
     val context = LocalContext.current
     val noticePreferences = remember(context) {
@@ -219,7 +238,15 @@ internal fun OnlineGarageScreen(
                         )
                     }
                     items(vehicles, key = { it.id }) { vehicle ->
-                        OnlineVehicleCard(vehicle, onOpenHistory = { historyVehicleId = vehicle.id }) {
+                        OnlineVehicleCard(
+                            vehicle,
+                            onOpenHistory = { historyVehicleId = vehicle.id },
+                            registerEnabled = !state.busy,
+                            onRegisterMaintenance = {
+                                directVehicleId = vehicle.id
+                                directRequestId = UUID.randomUUID().toString()
+                            }
+                        ) {
                             OnlineGarageMileage(vm, state, vehicle, preventiveChanges[vehicle.id].orEmpty(), canEdit = false)
                         }
                     }
@@ -250,14 +277,43 @@ internal fun OnlineGarageScreen(
             }
         )
     }
+    val requestId = directRequestId
+    if (directVehicle != null && requestId != null) {
+        key(requestId) {
+            OnlineMaintenanceReportDialog(
+                vehicleLabel = listOf(
+                    "${directVehicle.brand} ${directVehicle.model}", directVehicle.year.toString(), directVehicle.plate
+                ).filter(String::isNotBlank).joinToString(" · "),
+                initialServiceType = null,
+                saving = state.busy,
+                message = directResult?.error,
+                onDismiss = ::finishDirectMaintenance,
+                onSave = { serviceType, summary, mileageKm, nextOilChangeKm, nextTimingBeltChangeKm ->
+                    vm.recordDirectMaintenance(
+                        directVehicle.id,
+                        OnlineDirectMaintenanceWrite(
+                            requestId, serviceType, summary.trim(), mileageKm, nextOilChangeKm, nextTimingBeltChangeKm
+                        )
+                    )
+                }
+            )
+        }
+    }
     if (historyVehicle != null) {
-        val reports = state.maintenance.filter { it.vehicleId == historyVehicle.id }.sortedByDescending { it.createdAtMillis }
+        val reports = state.maintenance.filter { it.vehicleId == historyVehicle.id }
+            .sortedByDescending { it.performedAtMillis ?: it.createdAtMillis }
         VehicleHistoryDialog(historyVehicle, reports, onDismiss = { historyVehicleId = null })
     }
 }
 
 @Composable
-private fun OnlineVehicleCard(vehicle: OnlineVehicle, onOpenHistory: () -> Unit, mileage: @Composable () -> Unit) {
+private fun OnlineVehicleCard(
+    vehicle: OnlineVehicle,
+    onOpenHistory: () -> Unit,
+    registerEnabled: Boolean = true,
+    onRegisterMaintenance: (() -> Unit)? = null,
+    mileage: @Composable () -> Unit
+) {
     val colors = MaterialTheme.colorScheme
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -277,9 +333,16 @@ private fun OnlineVehicleCard(vehicle: OnlineVehicle, onOpenHistory: () -> Unit,
                     )
                 }
             }
-            TextButton(onClick = onOpenHistory) {
-                Icon(Icons.Outlined.History, contentDescription = null, modifier = Modifier.size(18.dp))
-                Text("Abrir historial de mantenimiento", modifier = Modifier.padding(start = 6.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (onRegisterMaintenance != null) {
+                    Button(onClick = onRegisterMaintenance, enabled = registerEnabled) {
+                        Text("Registrar mantenimiento")
+                    }
+                }
+                TextButton(onClick = onOpenHistory) {
+                    Icon(Icons.Outlined.History, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Text("Abrir historial de mantenimiento", modifier = Modifier.padding(start = 6.dp))
+                }
             }
             mileage()
         }
@@ -407,10 +470,14 @@ private fun VehicleHistoryDialog(
                         ) {
                             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                                 Text(
-                                    formatAppointmentDateTime(report.createdAtMillis, onlineWorkshopTimeZone),
+                                    formatAppointmentDateTime(report.performedAtMillis ?: report.createdAtMillis, onlineWorkshopTimeZone),
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.Bold
                                 )
+                                if (report.appointmentId == null) {
+                                    Text("Visita directa", style = MaterialTheme.typography.labelMedium)
+                                }
+                                report.serviceType?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                                 Text(report.summary, style = MaterialTheme.typography.bodyMedium)
                                 report.mileageKm?.let { Text("Kilometraje del servicio: $it km", style = MaterialTheme.typography.bodySmall) }
                                 report.nextOilChangeKm?.let {

@@ -18,6 +18,7 @@ data class OnlineUser(val id: Long, val username: String, val displayName: Strin
 data class OnlineMessage(val text: String, val isError: Boolean)
 data class OnlineRatingError(val productId: Long, val text: String)
 data class OnlineOdometerResult(val vehicleId: Long, val error: String? = null)
+data class OnlineDirectMaintenanceResult(val requestId: String, val error: String? = null)
 
 enum class OnlineResource { CATALOG, ORDERS, VEHICLES, APPOINTMENTS, MAINTENANCE, RATINGS }
 
@@ -50,6 +51,7 @@ data class OnlineState(
     val odometerResult: OnlineOdometerResult? = null,
     val appointments: List<OnlineAppointment> = emptyList(),
     val maintenance: List<OnlineMaintenance> = emptyList(),
+    val directMaintenanceResult: OnlineDirectMaintenanceResult? = null,
     val sessionResolution: OnlineSessionResolution = OnlineSessionResolution.RESOLVED
 ) {
     internal val hasReferenceCatalog: Boolean get() = (products.firstOrNull()?.id ?: 0L) < 0L
@@ -151,13 +153,15 @@ data class OnlineAppointment(
 
 data class OnlineMaintenance(
     val id: Long,
-    val appointmentId: Long,
+    val appointmentId: Long?,
     val vehicleId: Long,
     val summary: String,
     val mileageKm: Int?,
     val createdAtMillis: Long,
     val nextOilChangeKm: Int? = null,
-    val nextTimingBeltChangeKm: Int? = null
+    val nextTimingBeltChangeKm: Int? = null,
+    val serviceType: String? = null,
+    val performedAtMillis: Long? = null
 )
 
 internal class OnlineCredentials(val username: String, val password: String)
@@ -191,6 +195,15 @@ internal data class OnlineAppointmentWrite(
 
 internal data class OnlineAppointmentChange(val version: Long, val action: String, val scheduledAtMillis: Long?)
 internal data class OnlineMaintenanceWrite(
+    val summary: String,
+    val mileageKm: Int?,
+    val nextOilChangeKm: Int?,
+    val nextTimingBeltChangeKm: Int?
+)
+
+internal data class OnlineDirectMaintenanceWrite(
+    val requestId: String,
+    val serviceType: String,
     val summary: String,
     val mileageKm: Int?,
     val nextOilChangeKm: Int?,

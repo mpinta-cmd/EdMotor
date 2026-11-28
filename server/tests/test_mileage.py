@@ -1,6 +1,7 @@
 import os
 import secrets
 from datetime import UTC, datetime, timedelta
+from uuid import uuid4
 
 import psycopg
 import pytest
@@ -144,3 +145,85 @@ def test_reports_preserve_thresholds_without_lowering_confirmed_odometer(garage)
     reports = http.get(f"{PREFIX}/maintenance", headers=client).json()
     assert reports == [legacy.json(), belt.json(), first.json()]
     assert http.get(f"{PREFIX}/maintenance", headers=other).json() == []
+
+
+def test_workshop_can_record_a_direct_visit_for_an_existing_vehicle(garage):
+    http, owner = garage
+    client = _register(http, "cliente_visita")
+    other = _register(http, "otro_taller")
+    vehicle = _vehicle(http, client)
+    other_vehicle = _vehicle(http, other)
+    path = f"{PREFIX}/vehicles/{vehicle['id']}/maintenance"
+    payload = {
+        "requestId": str(uuid4()),
+        "serviceType": "Cambio de aceite",
+        "summary": "Cambio de aceite en una visita directa",
+        "mileageKm": 120_000,
+        "nextOilChangeKm": 125_000,
+    }
+
+    assert http.post(path, json=payload).status_code == 401
+    assert http.post(path, headers=client, json=payload).status_code == 403
+    assert http.post(path, headers=other, json=payload).status_code == 403
+    assert http.post(f"{PREFIX}/vehicles/99999/maintenance", headers=owner, json=payload).status_code == 404
+    assert http.post(path, headers=owner, json={**payload, "nextOilChangeKm": 120_000}).status_code == 422
+    assert http.post(path, headers=owner, json={**payload, "serviceType": "Inválido"}).status_code == 422
+    assert http.get(f"{PREFIX}/appointments", headers=client).json() == []
+
+    response = http.post(path, headers=owner, json=payload)
+    assert response.status_code == 201
+    report = response.json()
+    assert report["appointmentId"] is None
+    assert report["vehicleId"] == vehicle["id"]
+    assert report["serviceType"] == payload["serviceType"]
+    assert report["performedAtMillis"] == report["createdAtMillis"] > 0
+    assert report["nextOilChangeKm"] == 125_000
+    assert http.post(path, headers=owner, json=payload).json() == report
+    assert http.post(path, headers=owner, json={**payload, "summary": "Otro informe"}).status_code == 409
+    wrong_vehicle = f"{PREFIX}/vehicles/{other_vehicle['id']}/maintenance"
+    assert http.post(wrong_vehicle, headers=owner, json=payload).status_code == 409
+    assert http.get(f"{PREFIX}/appointments", headers=client).json() == []
+    assert http.get(f"{PREFIX}/maintenance", headers=client).json() == [report]
+    assert http.get(f"{PREFIX}/maintenance", headers=owner).json() == [report]
+    assert http.get(f"{PREFIX}/maintenance", headers=other).json() == []
+    assert http.get(f"{PREFIX}/vehicles", headers=client).json()[0]["odometerKm"] == 120_000
+
+
+def test_dated_direct_reports_alongside_appointment_history(garage):
+    http, owner = garage
+    client = _register(http, "cliente_historial")
+    vehicle = _vehicle(http, client)
+    odometer_path = f"{PREFIX}/vehicles/{vehicle['id']}/odometer"
+    latest_reading = http.patch(odometer_path, headers=client, json={"odometerKm": 126_000}).json()
+    appointment_id = _completed_appointment(vehicle, "Cambio de correa de distribución")
+    appointment = http.post(
+        f"{PREFIX}/appointments/{appointment_id}/maintenance",
+        headers=owner,
+        json={"summary": "Correa con cita", "mileageKm": 124_000, "nextTimingBeltChangeKm": 180_000},
+    ).json()
+    assert appointment["appointmentId"] == appointment_id
+    assert appointment["serviceType"] == "Cambio de correa de distribución"
+    assert appointment["performedAtMillis"] < appointment["createdAtMillis"]
+
+    yesterday = int((datetime.now(UTC) - timedelta(days=1)).timestamp() * 1_000)
+    direct_path = f"{PREFIX}/vehicles/{vehicle['id']}/maintenance"
+    direct = {
+        "requestId": str(uuid4()),
+        "serviceType": "Cambio de aceite",
+        "performedAtMillis": yesterday,
+        "summary": "Aceite sin cita",
+        "mileageKm": 123_000,
+        "nextOilChangeKm": 128_000,
+    }
+    future = yesterday + 2 * 86_400_000
+    assert http.post(direct_path, headers=owner, json={**direct, "performedAtMillis": future}).status_code == 422
+    saved = http.post(direct_path, headers=owner, json=direct)
+    assert saved.status_code == 201
+    report = saved.json()
+    assert report["performedAtMillis"] == yesterday
+    assert http.post(direct_path, headers=owner, json=direct).json() == report
+    assert http.post(direct_path, headers=owner, json={**direct, "performedAtMillis": yesterday - 1}).status_code == 409
+    without_date = {key: value for key, value in direct.items() if key != "performedAtMillis"}
+    assert http.post(direct_path, headers=owner, json=without_date).status_code == 409
+    assert http.get(f"{PREFIX}/maintenance", headers=client).json() == [report, appointment]
+    assert http.get(f"{PREFIX}/vehicles", headers=client).json() == [latest_reading]

@@ -574,13 +574,43 @@ class OnlineViewModel(private val app: Application) : AndroidViewModel(app) {
         nextOilChangeKm: Int?,
         nextTimingBeltChangeKm: Int?,
         onSaved: () -> Unit
-    ) =
-        mutate("Mantenimiento registrado.", onSaved) { service, auth ->
-            val report = service.recordMaintenance(
-                auth, appointmentId, OnlineMaintenanceWrite(summary.trim(), mileageKm, nextOilChangeKm, nextTimingBeltChangeKm)
-            )
-            _state.update { it.copy(maintenance = it.maintenance.withItem(report, OnlineMaintenance::id)) }
+    ) = mutateSession("Mantenimiento registrado.", onSaved) { session ->
+        requireWorkshopForMaintenance(session)
+        val report = requireNotNull(api).service.recordMaintenance(
+            session.auth, appointmentId, OnlineMaintenanceWrite(summary.trim(), mileageKm, nextOilChangeKm, nextTimingBeltChangeKm)
+        )
+        _state.update { it.copy(maintenance = it.maintenance.withItem(report, OnlineMaintenance::id)) }
+    }
+
+    internal fun recordDirectMaintenance(vehicleId: Long, draft: OnlineDirectMaintenanceWrite) = mutateSession(
+        "Mantenimiento registrado.",
+        onFailure = { message ->
+            _state.update { it.copy(directMaintenanceResult = OnlineDirectMaintenanceResult(draft.requestId, message)) }
         }
+    ) { session ->
+        requireWorkshopForMaintenance(session)
+        clearDirectMaintenanceResult(draft.requestId)
+        val report = requireNotNull(api).service.recordDirectMaintenance(session.auth, vehicleId, draft)
+        check(report.vehicleId == vehicleId && report.appointmentId == null)
+        _state.update {
+            it.copy(
+                maintenance = it.maintenance.withItem(report, OnlineMaintenance::id),
+                directMaintenanceResult = OnlineDirectMaintenanceResult(draft.requestId)
+            )
+        }
+    }
+
+    internal fun clearDirectMaintenanceResult(requestId: String) {
+        _state.update {
+            if (it.directMaintenanceResult?.requestId == requestId) it.copy(directMaintenanceResult = null) else it
+        }
+    }
+
+    private fun requireWorkshopForMaintenance(session: LiveSession) {
+        if (session.user.role != UserRole.WORKSHOP.name) {
+            throw OnlineInputError("Solo el dueño del taller puede registrar mantenimientos.")
+        }
+    }
 
     private fun updateAppointment(appointment: OnlineAppointment) = _state.update {
         it.copy(appointments = it.appointments.withItem(appointment, OnlineAppointment::id).sortedBy { row -> row.scheduledAtMillis })

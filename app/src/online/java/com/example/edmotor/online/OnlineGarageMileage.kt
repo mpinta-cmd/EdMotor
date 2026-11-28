@@ -47,7 +47,9 @@ internal fun latestPreventiveChanges(
     val appointmentById = appointments.associateBy { it.id }
     return reports.groupBy { it.vehicleId }.mapValues { (_, vehicleReports) ->
         val newest = vehicleReports.sortedWith(
-            compareByDescending<OnlineMaintenance> { appointmentById[it.appointmentId]?.finishedAtMillis ?: it.createdAtMillis }
+            compareByDescending<OnlineMaintenance> {
+                it.performedAtMillis ?: it.appointmentId?.let(appointmentById::get)?.finishedAtMillis ?: it.createdAtMillis
+            }
                 .thenByDescending { it.id }
         )
         PreventiveService.entries.mapNotNull { service ->
@@ -60,7 +62,8 @@ internal fun latestPreventiveChanges(
                     PreventiveService.OIL -> report.nextOilChangeKm
                     PreventiveService.TIMING_BELT -> report.nextTimingBeltChangeKm
                 }
-                if (next != null || appointmentById[report.appointmentId]?.serviceType == appointmentType) {
+                val serviceType = report.serviceType ?: report.appointmentId?.let(appointmentById::get)?.serviceType
+                if (next != null || serviceType == appointmentType) {
                     OnlinePreventiveChange(service, report, next)
                 } else null
             }
@@ -76,8 +79,7 @@ internal fun SynchronizeOnlineMileage(vm: OnlineViewModel, state: OnlineState) {
     val user = state.user?.takeIf { it.role == UserRole.CLIENT.name } ?: return
     val context = LocalContext.current.applicationContext
     val profile = vm.onlineProfileScope(user.id)
-    val maintenanceLoaded = state.syncStatus(OnlineResource.MAINTENANCE).loaded &&
-        state.syncStatus(OnlineResource.APPOINTMENTS).loaded
+    val maintenanceLoaded = state.syncStatus(OnlineResource.MAINTENANCE).loaded
     LaunchedEffect(profile, state.vehicles, state.maintenance, state.appointments, maintenanceLoaded) {
         val changes = if (maintenanceLoaded) latestPreventiveChanges(state.maintenance, state.appointments) else null
         state.vehicles.filter { it.clientId == user.id }.forEach { vehicle ->

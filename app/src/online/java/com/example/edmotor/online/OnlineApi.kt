@@ -136,6 +136,11 @@ internal interface OnlineService {
     suspend fun recordMaintenance(
         @Header("Authorization") auth: String, @Path("id") appointmentId: Long, @Body body: OnlineMaintenanceWrite
     ): OnlineMaintenance
+
+    @POST("vehicles/{id}/maintenance")
+    suspend fun recordDirectMaintenance(
+        @Header("Authorization") auth: String, @Path("id") vehicleId: Long, @Body body: OnlineDirectMaintenanceWrite
+    ): OnlineMaintenance
 }
 
 internal class OnlineApi private constructor(val project: String, val service: OnlineService) {
@@ -173,10 +178,11 @@ internal class OnlineApi private constructor(val project: String, val service: O
                             override fun isOneShot() = true
                         }
                         val write = request.newBuilder().method(request.method, oneShot).build()
-                        if (request.method == "POST" && request.url.encodedPath == "/api/v1/$CHECKOUT_PATH" &&
+                        val path = request.url.encodedPath
+                        if (request.method == "POST" && (path == "/api/v1/$CHECKOUT_PATH" || directMaintenancePath.matches(path)) &&
                             request.body != null && !body.isOneShot()
                         ) {
-                            // Checkout persists this request ID before sending and the server deduplicates it.
+                            // The server deduplicates these writes by request ID.
                             chain.proceedWithRetry(write, retryUnavailable = false)
                         } else {
                             chain.proceed(write)
@@ -197,6 +203,7 @@ internal class OnlineApi private constructor(val project: String, val service: O
 }
 
 private val transientReadStatusCodes = setOf(502, 503, 504)
+private val directMaintenancePath = Regex("/api/v1/vehicles/[1-9][0-9]*/maintenance")
 
 private fun Interceptor.Chain.proceedWithRetry(request: Request, retryUnavailable: Boolean): Response {
     val response = try {
