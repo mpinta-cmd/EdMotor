@@ -2,9 +2,11 @@ package com.example.edmotor.online
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -24,6 +26,7 @@ import com.example.edmotor.data.local.AppointmentWorkWithMaintenance
 import com.example.edmotor.data.local.MaintenanceRecordEntity
 import com.example.edmotor.data.local.MaintenanceWithParts
 import com.example.edmotor.model.Appointment
+import com.example.edmotor.model.AppointmentServiceType
 import com.example.edmotor.model.AppointmentStatus
 import com.example.edmotor.model.AppointmentSyncState
 import com.example.edmotor.model.Vehicle
@@ -157,9 +160,11 @@ internal fun OnlineAppointmentsScreen(
             saving = state.busy,
             message = state.message?.takeIf { it.isError }?.text,
             onDismiss = { reportAppointmentId = null },
-            onSave = { summary, mileageKm ->
+            onSave = { summary, mileageKm, nextOilChangeKm, nextTimingBeltChangeKm ->
                 vm.clearMessage()
-                vm.recordMaintenance(reportAppointment.id, summary, mileageKm) { reportAppointmentId = null }
+                vm.recordMaintenance(reportAppointment.id, summary, mileageKm, nextOilChangeKm, nextTimingBeltChangeKm) {
+                    reportAppointmentId = null
+                }
             }
         )
     }
@@ -171,11 +176,24 @@ private fun MaintenanceReportDialog(
     saving: Boolean,
     message: String?,
     onDismiss: () -> Unit,
-    onSave: (String, Int?) -> Unit
+    onSave: (String, Int?, Int?, Int?) -> Unit
 ) {
     var summary by rememberSaveable(appointment.id) { mutableStateOf("") }
     var mileage by rememberSaveable(appointment.id) { mutableStateOf("") }
+    var oilChange by rememberSaveable(appointment.id) {
+        mutableStateOf(appointment.serviceType == AppointmentServiceType.OIL_CHANGE)
+    }
+    var timingBeltChange by rememberSaveable(appointment.id) {
+        mutableStateOf(appointment.serviceType == AppointmentServiceType.TIMING_BELT_CHANGE)
+    }
+    var nextOil by rememberSaveable(appointment.id) { mutableStateOf("") }
+    var nextTimingBelt by rememberSaveable(appointment.id) { mutableStateOf("") }
     val kilometers = mileage.toIntOrNull()
+    val nextOilKm = nextOil.toIntOrNull().takeIf { oilChange }
+    val nextTimingBeltKm = nextTimingBelt.toIntOrNull().takeIf { timingBeltChange }
+    val plansMaintenance = oilChange || timingBeltChange
+    val oilValid = !oilChange || (kilometers != null && nextOilKm != null && nextOilKm > kilometers)
+    val beltValid = !timingBeltChange || (kilometers != null && nextTimingBeltKm != null && nextTimingBeltKm > kilometers)
     EdMotorBottomSheet(
         onDismissRequest = { if (!saving) onDismiss() },
         dismissEnabled = !saving,
@@ -194,25 +212,74 @@ private fun MaintenanceReportDialog(
                     enabled = !saving,
                     minLines = 3
                 )
-                OutlinedTextField(
-                    value = mileage,
-                    onValueChange = { mileage = it.filter { char -> char in '0'..'9' }.take(10) },
-                    label = { Text("Kilometraje (opcional)") },
-                    modifier = Modifier.fillMaxWidth(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    singleLine = true,
-                    isError = mileage.isNotBlank() && kilometers == null,
-                    enabled = !saving
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = oilChange,
+                        onClick = { oilChange = !oilChange },
+                        label = { Text("Cambio de aceite") },
+                        enabled = !saving
+                    )
+                    FilterChip(
+                        selected = timingBeltChange,
+                        onClick = { timingBeltChange = !timingBeltChange },
+                        label = { Text("Correa de distribución") },
+                        enabled = !saving
+                    )
+                }
+                MaintenanceMileageField(
+                    mileage, { mileage = it },
+                    if (plansMaintenance) "Kilometraje actual" else "Kilometraje (opcional)",
+                    enabled = !saving,
+                    invalid = mileage.isNotBlank() && kilometers == null
                 )
+                if (oilChange) {
+                    MaintenanceMileageField(
+                        nextOil, { nextOil = it }, "Próximo cambio de aceite (km)",
+                        enabled = !saving,
+                        invalid = nextOil.isNotBlank() && !oilValid,
+                        requirement = "Debe ser mayor que el kilometraje actual."
+                    )
+                }
+                if (timingBeltChange) {
+                    MaintenanceMileageField(
+                        nextTimingBelt, { nextTimingBelt = it }, "Próximo cambio de correa (km)",
+                        enabled = !saving,
+                        invalid = nextTimingBelt.isNotBlank() && !beltValid,
+                        requirement = "Debe ser mayor que el kilometraje actual."
+                    )
+                }
             }
         },
         confirmButton = {
             Button(
-                onClick = { onSave(summary.trim(), kilometers) },
-                enabled = !saving && summary.isNotBlank() && (mileage.isBlank() || kilometers != null)
+                onClick = { onSave(summary.trim(), kilometers, nextOilKm, nextTimingBeltKm) },
+                enabled = !saving && summary.isNotBlank() && (mileage.isBlank() || kilometers != null) &&
+                    oilValid && beltValid
             ) { Text(if (saving) "Guardando informe" else "Guardar informe") }
         },
         dismissButton = { TextButton(onClick = onDismiss, enabled = !saving) { Text("Cerrar") } }
+    )
+}
+
+@Composable
+private fun MaintenanceMileageField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: String,
+    enabled: Boolean,
+    invalid: Boolean,
+    requirement: String = "Ingresa un kilometraje válido."
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = { onValueChange(it.filter { digit -> digit in '0'..'9' }.take(10)) },
+        label = { Text(label) },
+        modifier = Modifier.fillMaxWidth(),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        singleLine = true,
+        isError = invalid,
+        supportingText = if (invalid) { { Text(requirement) } } else null,
+        enabled = enabled
     )
 }
 

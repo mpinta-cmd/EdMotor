@@ -108,6 +108,11 @@ internal interface OnlineService {
     @POST("vehicles")
     suspend fun createVehicle(@Header("Authorization") auth: String, @Body body: OnlineVehicleWrite): OnlineVehicle
 
+    @PATCH("vehicles/{id}/odometer")
+    suspend fun confirmOdometer(
+        @Header("Authorization") auth: String, @Path("id") id: Long, @Body body: OnlineOdometerWrite
+    ): OnlineVehicle
+
     @GET("appointments")
     suspend fun appointments(@Header("Authorization") auth: String): List<OnlineAppointment>
 

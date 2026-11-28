@@ -72,6 +72,9 @@ internal fun OnlineGarageScreen(
     val isWorkshop = user.role == "WORKSHOP"
     val colors = MaterialTheme.colorScheme
     val vehiclesSync = state.syncStatus(OnlineResource.VEHICLES)
+    val preventiveChanges = remember(state.maintenance, state.appointments) {
+        latestPreventiveChanges(state.maintenance, state.appointments)
+    }
     val visibleVehicles = remember(state.vehicles, user.id, isWorkshop) {
         state.vehicles.filter { isWorkshop || it.clientId == user.id }
             .sortedWith(compareBy({ it.brand.lowercase(Locale.ROOT) }, { it.model.lowercase(Locale.ROOT) }, { it.id }))
@@ -216,12 +219,16 @@ internal fun OnlineGarageScreen(
                         )
                     }
                     items(vehicles, key = { it.id }) { vehicle ->
-                        OnlineVehicleCard(vehicle) { historyVehicleId = vehicle.id }
+                        OnlineVehicleCard(vehicle, onOpenHistory = { historyVehicleId = vehicle.id }) {
+                            OnlineGarageMileage(vm, state, vehicle, preventiveChanges[vehicle.id].orEmpty(), canEdit = false)
+                        }
                     }
                 }
             } else {
                 items(visibleVehicles, key = { it.id }) { vehicle ->
-                    OnlineVehicleCard(vehicle) { historyVehicleId = vehicle.id }
+                    OnlineVehicleCard(vehicle, onOpenHistory = { historyVehicleId = vehicle.id }) {
+                        OnlineGarageMileage(vm, state, vehicle, preventiveChanges[vehicle.id].orEmpty(), canEdit = true)
+                    }
                 }
             }
         }
@@ -250,7 +257,7 @@ internal fun OnlineGarageScreen(
 }
 
 @Composable
-private fun OnlineVehicleCard(vehicle: OnlineVehicle, onOpenHistory: () -> Unit) {
+private fun OnlineVehicleCard(vehicle: OnlineVehicle, onOpenHistory: () -> Unit, mileage: @Composable () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -274,6 +281,7 @@ private fun OnlineVehicleCard(vehicle: OnlineVehicle, onOpenHistory: () -> Unit)
                 Icon(Icons.Outlined.History, contentDescription = null, modifier = Modifier.size(18.dp))
                 Text("Abrir historial de mantenimiento", modifier = Modifier.padding(start = 6.dp))
             }
+            mileage()
         }
     }
 }
@@ -404,7 +412,13 @@ private fun VehicleHistoryDialog(
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(report.summary, style = MaterialTheme.typography.bodyMedium)
-                                report.mileageKm?.let { Text("Kilometraje: $it km", style = MaterialTheme.typography.bodySmall) }
+                                report.mileageKm?.let { Text("Kilometraje del servicio: $it km", style = MaterialTheme.typography.bodySmall) }
+                                report.nextOilChangeKm?.let {
+                                    Text("Próximo cambio de aceite: $it km", style = MaterialTheme.typography.bodySmall)
+                                }
+                                report.nextTimingBeltChangeKm?.let {
+                                    Text("Próximo cambio de correa: $it km", style = MaterialTheme.typography.bodySmall)
+                                }
                             }
                         }
                     }

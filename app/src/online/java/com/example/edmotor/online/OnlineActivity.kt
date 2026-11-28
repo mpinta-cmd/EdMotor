@@ -1,5 +1,6 @@
 package com.example.edmotor.online
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -53,6 +54,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.edmotor.model.UserRole
+import com.example.edmotor.mileage.MileageReminderNotifier
 import com.example.edmotor.model.appointmentDateUtcMillis
 import com.example.edmotor.navigation.Routes
 import com.example.edmotor.ui.components.EdMotorBottomBar
@@ -65,15 +67,30 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 
 class OnlineActivity : ComponentActivity() {
+    private var garageRequest by mutableIntStateOf(0)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        handleGarageRequest(intent)
         enableEdgeToEdge()
-        setContent { EdMotorTheme { OnlineEdMotor() } }
+        setContent { EdMotorTheme { OnlineEdMotor(garageRequest = garageRequest) } }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleGarageRequest(intent)
+    }
+
+    private fun handleGarageRequest(intent: Intent) {
+        if (intent.getBooleanExtra(MileageReminderNotifier.OPEN_GARAGE, false)) {
+            intent.removeExtra(MileageReminderNotifier.OPEN_GARAGE)
+            garageRequest++
+        }
     }
 }
 
 @Composable
-private fun OnlineEdMotor(vm: OnlineViewModel = viewModel()) {
+private fun OnlineEdMotor(garageRequest: Int, vm: OnlineViewModel = viewModel()) {
     val state by vm.state.collectAsStateWithLifecycle()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(lifecycle) {
@@ -84,7 +101,8 @@ private fun OnlineEdMotor(vm: OnlineViewModel = viewModel()) {
             }
         }
     }
-    OnlineWorkspace(vm, state)
+    SynchronizeOnlineMileage(vm, state)
+    OnlineWorkspace(vm, state, garageRequest)
 }
 
 private enum class AccessEntry(val reason: String? = null) {
@@ -96,7 +114,7 @@ private enum class AccessEntry(val reason: String? = null) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun OnlineWorkspace(vm: OnlineViewModel, state: OnlineState) {
+private fun OnlineWorkspace(vm: OnlineViewModel, state: OnlineState, garageRequest: Int) {
     val user = state.user
     val workshop = user?.role == UserRole.WORKSHOP.name
     val client = user?.role == UserRole.CLIENT.name
@@ -174,6 +192,10 @@ private fun OnlineWorkspace(vm: OnlineViewModel, state: OnlineState) {
 
     fun openPurchasedOrders() {
         navigation = OnlineNavigation(Routes.ORDER_MANAGEMENT, listOf(Routes.PROFILE))
+    }
+
+    LaunchedEffect(garageRequest) {
+        if (garageRequest > 0) selectTab(Routes.PROFILE)
     }
 
     LaunchedEffect(state.sessionResolution, user?.id) {

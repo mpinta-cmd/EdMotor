@@ -17,6 +17,7 @@ data class OnlineUser(val id: Long, val username: String, val displayName: Strin
 
 data class OnlineMessage(val text: String, val isError: Boolean)
 data class OnlineRatingError(val productId: Long, val text: String)
+data class OnlineOdometerResult(val vehicleId: Long, val error: String? = null)
 
 enum class OnlineResource { CATALOG, ORDERS, VEHICLES, APPOINTMENTS, MAINTENANCE, RATINGS }
 
@@ -46,6 +47,7 @@ data class OnlineState(
     val eligibleRatings: List<OnlineRatingItem> = emptyList(),
     val ratingError: OnlineRatingError? = null,
     val vehicles: List<OnlineVehicle> = emptyList(),
+    val odometerResult: OnlineOdometerResult? = null,
     val appointments: List<OnlineAppointment> = emptyList(),
     val maintenance: List<OnlineMaintenance> = emptyList(),
     val sessionResolution: OnlineSessionResolution = OnlineSessionResolution.RESOLVED
@@ -124,7 +126,9 @@ data class OnlineVehicle(
     val brand: String,
     val model: String,
     val year: Int,
-    val plate: String
+    val plate: String,
+    val odometerKm: Int? = null,
+    val odometerUpdatedAtMillis: Long? = null
 )
 
 data class OnlineAppointment(
@@ -151,7 +155,9 @@ data class OnlineMaintenance(
     val vehicleId: Long,
     val summary: String,
     val mileageKm: Int?,
-    val createdAtMillis: Long
+    val createdAtMillis: Long,
+    val nextOilChangeKm: Int? = null,
+    val nextTimingBeltChangeKm: Int? = null
 )
 
 internal class OnlineCredentials(val username: String, val password: String)
@@ -175,6 +181,7 @@ internal data class OnlineOrderLine(val productId: Long, val quantity: Int)
 internal data class OnlineOrderDecision(val status: String)
 internal data class OnlineRatingWrite(val stars: Int)
 internal data class OnlineVehicleWrite(val brand: String, val model: String, val year: Int, val plate: String)
+internal data class OnlineOdometerWrite(val odometerKm: Int)
 internal data class OnlineAppointmentWrite(
     val requestId: String,
     val vehicleId: Long,
@@ -183,7 +190,12 @@ internal data class OnlineAppointmentWrite(
 )
 
 internal data class OnlineAppointmentChange(val version: Long, val action: String, val scheduledAtMillis: Long?)
-internal data class OnlineMaintenanceWrite(val summary: String, val mileageKm: Int?)
+internal data class OnlineMaintenanceWrite(
+    val summary: String,
+    val mileageKm: Int?,
+    val nextOilChangeKm: Int?,
+    val nextTimingBeltChangeKm: Int?
+)
 
 @Entity(tableName = "online_catalog", primaryKeys = ["project", "id"])
 internal data class OnlineProductCacheEntity(

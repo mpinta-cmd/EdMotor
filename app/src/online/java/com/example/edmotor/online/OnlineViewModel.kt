@@ -7,6 +7,8 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.room.Room
 import com.example.edmotor.BuildConfig
+import com.example.edmotor.mileage.GpsMileageTracker
+import com.example.edmotor.mileage.MileageReminderNotifier
 import com.example.edmotor.model.UserRole
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
@@ -497,6 +499,21 @@ class OnlineViewModel(private val app: Application) : AndroidViewModel(app) {
             _state.update { it.copy(vehicles = it.vehicles.withItem(vehicle, OnlineVehicle::id)) }
         }
 
+    fun confirmOdometer(vehicleId: Long, odometerKm: Int) = mutateSession(
+        "Kilometraje confirmado.",
+        onFailure = { error -> _state.update { it.copy(odometerResult = OnlineOdometerResult(vehicleId, error)) } }
+    ) { session ->
+        clearOdometerResult(vehicleId)
+        val vehicle = requireNotNull(api).service.confirmOdometer(session.auth, vehicleId, OnlineOdometerWrite(odometerKm))
+        _state.update {
+            it.copy(vehicles = it.vehicles.withItem(vehicle, OnlineVehicle::id), odometerResult = OnlineOdometerResult(vehicleId))
+        }
+    }
+
+    fun clearOdometerResult(vehicleId: Long) {
+        _state.update { if (it.odometerResult?.vehicleId == vehicleId) it.copy(odometerResult = null) else it }
+    }
+
     internal suspend fun findVehicleModels(brand: String, year: Int): List<VehicleModelSuggestion> =
         vehicleModelLookup.findModels(brand, year)
 
@@ -550,9 +567,18 @@ class OnlineViewModel(private val app: Application) : AndroidViewModel(app) {
         _state.update { current -> current.copy(appointments = current.appointments.filterNot { it.id == appointment.id }) }
     }
 
-    fun recordMaintenance(appointmentId: Long, summary: String, mileageKm: Int? = null, onSaved: () -> Unit = {}) =
+    fun recordMaintenance(
+        appointmentId: Long,
+        summary: String,
+        mileageKm: Int?,
+        nextOilChangeKm: Int?,
+        nextTimingBeltChangeKm: Int?,
+        onSaved: () -> Unit
+    ) =
         mutate("Mantenimiento registrado.", onSaved) { service, auth ->
-            val report = service.recordMaintenance(auth, appointmentId, OnlineMaintenanceWrite(summary.trim(), mileageKm))
+            val report = service.recordMaintenance(
+                auth, appointmentId, OnlineMaintenanceWrite(summary.trim(), mileageKm, nextOilChangeKm, nextTimingBeltChangeKm)
+            )
             _state.update { it.copy(maintenance = it.maintenance.withItem(report, OnlineMaintenance::id)) }
         }
 
@@ -658,6 +684,10 @@ class OnlineViewModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     private fun resetSession() {
+        liveSession?.let { session ->
+            GpsMileageTracker.stop(app)
+            MileageReminderNotifier.cancelProfile(app, onlineProfileScope(session.user.id))
+        }
         liveSession = null
         imageMemory.evictAll()
         val guestCart = cartStore?.read().orEmpty()

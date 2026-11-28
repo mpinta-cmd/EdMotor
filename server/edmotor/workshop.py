@@ -25,6 +25,7 @@ SERVICES = frozenset({
     "Mantenimiento preventivo",
     "Diagnóstico",
     "Cambio de aceite",
+    "Cambio de correa de distribución",
     "Frenos",
     "Neumáticos",
 })
@@ -36,6 +37,7 @@ Actor = Annotated[dict, Depends(require_user)]
 Owner = Annotated[dict, Depends(require_owner)]
 ResourceId = Annotated[int, Path(ge=1, le=MAX_ID)]
 TimestampMillis = Annotated[int, Field(strict=True, ge=1, le=MAX_TIMESTAMP_MS)]
+OdometerKm = Annotated[int, Field(strict=True, ge=0, le=2**31 - 1)]
 NO_NULL_CHARACTERS = r"^[^\x00]*$"
 LabelText = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80, pattern=NO_NULL_CHARACTERS)
@@ -72,6 +74,12 @@ class VehicleDto(BaseModel):
     model: str
     year: int
     plate: str
+    odometerKm: int | None
+    odometerUpdatedAtMillis: int | None
+
+
+class VehicleOdometerRequest(WorkshopRequest):
+    odometerKm: OdometerKm
 
 
 class AppointmentRequest(WorkshopRequest):
@@ -107,7 +115,9 @@ class AppointmentDto(BaseModel):
 
 class MaintenanceRequest(WorkshopRequest):
     summary: ReportText
-    mileageKm: Annotated[int, Field(strict=True, ge=0, le=2**31 - 1)] | None = None
+    mileageKm: OdometerKm | None = None
+    nextOilChangeKm: OdometerKm | None = None
+    nextTimingBeltChangeKm: OdometerKm | None = None
 
 
 class MaintenanceDto(BaseModel):
@@ -116,6 +126,8 @@ class MaintenanceDto(BaseModel):
     vehicleId: int
     summary: str
     mileageKm: int | None
+    nextOilChangeKm: int | None
+    nextTimingBeltChangeKm: int | None
     createdAtMillis: int
 
 
@@ -131,7 +143,8 @@ APPOINTMENT_SELECT = f"""
     JOIN users u ON u.id = a.client_id
 """
 MAINTENANCE_SELECT = """
-    SELECT m.id, m.appointment_id, a.vehicle_id, m.summary, m.mileage_km, m.created_at
+    SELECT m.id, m.appointment_id, a.vehicle_id, m.summary, m.mileage_km,
+           m.next_oil_change_km, m.next_timing_belt_change_km, m.created_at
     FROM maintenance_reports m
     JOIN appointments a ON a.id = m.appointment_id
 """
@@ -152,9 +165,11 @@ def _millis(instant: datetime) -> int:
 
 
 def _vehicle_dto(row: dict) -> VehicleDto:
+    updated = row["odometer_updated_at"]
     return VehicleDto(
         id=row["id"], clientId=row["client_id"], clientName=row["client_name"],
         brand=row["brand"], model=row["model"], year=row["year"], plate=row["plate"],
+        odometerKm=row["odometer_km"], odometerUpdatedAtMillis=_millis(updated) if updated is not None else None,
     )
 
 
@@ -174,7 +189,8 @@ def _appointment_dto(row: dict) -> AppointmentDto:
 def _maintenance_dto(row: dict) -> MaintenanceDto:
     return MaintenanceDto(
         id=row["id"], appointmentId=row["appointment_id"], vehicleId=row["vehicle_id"],
-        summary=row["summary"], mileageKm=row["mileage_km"], createdAtMillis=_millis(row["created_at"]),
+        summary=row["summary"], mileageKm=row["mileage_km"], nextOilChangeKm=row["next_oil_change_km"],
+        nextTimingBeltChangeKm=row["next_timing_belt_change_km"], createdAtMillis=_millis(row["created_at"]),
     )
 
 
@@ -246,7 +262,8 @@ def list_vehicles(db: Database, user: Actor) -> list[VehicleDto]:
     client_id = _client_scope(user)
     rows = db.execute(
         """
-        SELECT v.id, v.client_id, u.display_name AS client_name, v.brand, v.model, v.year, v.plate
+        SELECT v.id, v.client_id, u.display_name AS client_name, v.brand, v.model, v.year, v.plate,
+               v.odometer_km, v.odometer_updated_at
         FROM vehicles v JOIN users u ON u.id = v.client_id
         WHERE (%s::bigint IS NULL OR v.client_id = %s)
         ORDER BY v.id DESC
@@ -266,11 +283,31 @@ def create_vehicle(body: VehicleRequest, db: Database, user: Actor) -> VehicleDt
             """
             INSERT INTO vehicles(client_id, brand, model, year, plate)
             VALUES (%s, %s, %s, %s, %s)
-            RETURNING id, client_id, brand, model, year, plate
+            RETURNING id, client_id, brand, model, year, plate, odometer_km, odometer_updated_at
             """,
             (user["id"], body.brand, body.model, body.year, body.plate),
         ).fetchone()
         return _vehicle_dto({**row, "client_name": user["display_name"]})
+
+
+@router.patch("/vehicles/{vehicle_id}/odometer")
+def confirm_vehicle_odometer(
+    vehicle_id: ResourceId, body: VehicleOdometerRequest, db: Database, user: Actor,
+) -> VehicleDto:
+    _require_client(user)
+    # The client's new confirmation may correct a previously mistyped value.
+    row = db.execute(
+        """
+        UPDATE vehicles
+        SET odometer_km = %s, odometer_updated_at = clock_timestamp()
+        WHERE id = %s AND client_id = %s
+        RETURNING id, client_id, brand, model, year, plate, odometer_km, odometer_updated_at
+        """,
+        (body.odometerKm, vehicle_id, user["id"]),
+    ).fetchone()
+    if row is None:
+        raise HTTPException(404, "No se encontró el vehículo en tu garaje.")
+    return _vehicle_dto({**row, "client_name": user["display_name"]})
 
 
 @router.get("/appointments")
@@ -411,6 +448,9 @@ def list_maintenance(db: Database, user: Actor) -> list[MaintenanceDto]:
 def create_maintenance(
     appointment_id: ResourceId, body: MaintenanceRequest, db: Database, owner: Owner,
 ) -> MaintenanceDto:
+    for next_change in (body.nextOilChangeKm, body.nextTimingBeltChangeKm):
+        if next_change is not None and (body.mileageKm is None or next_change <= body.mileageKm):
+            raise HTTPException(422, "El kilometraje del próximo cambio debe superar el kilometraje del servicio.")
     with db.transaction():
         appointment = _appointment(db, appointment_id, owner, lock=True)
         if appointment["status"] != "COMPLETED":
@@ -420,16 +460,34 @@ def create_maintenance(
             (appointment_id,),
         ).fetchone()
         if previous is not None:
-            if previous["summary"] != body.summary or previous["mileage_km"] != body.mileageKm:
+            if (
+                previous["summary"] != body.summary
+                or previous["mileage_km"] != body.mileageKm
+                or previous["next_oil_change_km"] != body.nextOilChangeKm
+                or previous["next_timing_belt_change_km"] != body.nextTimingBeltChangeKm
+            ):
                 raise HTTPException(409, "Esta cita ya tiene un mantenimiento registrado.")
             return _maintenance_dto(previous)
 
         row = db.execute(
             """
-            INSERT INTO maintenance_reports(appointment_id, summary, mileage_km, created_at)
-            VALUES (%s, %s, %s, %s)
-            RETURNING id, appointment_id, summary, mileage_km, created_at
+            INSERT INTO maintenance_reports(
+                appointment_id, summary, mileage_km, next_oil_change_km, next_timing_belt_change_km, created_at
+            )
+            VALUES (%s, %s, %s, %s, %s, %s)
+            RETURNING id, appointment_id, summary, mileage_km,
+                      next_oil_change_km, next_timing_belt_change_km, created_at
             """,
-            (appointment_id, body.summary, body.mileageKm, datetime.now(UTC)),
+            (appointment_id, body.summary, body.mileageKm, body.nextOilChangeKm,
+             body.nextTimingBeltChangeKm, datetime.now(UTC)),
         ).fetchone()
+        if body.mileageKm is not None:
+            db.execute(
+                """
+                UPDATE vehicles
+                SET odometer_km = %s, odometer_updated_at = clock_timestamp()
+                WHERE id = %s AND (odometer_km IS NULL OR odometer_km < %s)
+                """,
+                (body.mileageKm, appointment["vehicle_id"], body.mileageKm),
+            )
         return _maintenance_dto({**row, "vehicle_id": appointment["vehicle_id"]})
