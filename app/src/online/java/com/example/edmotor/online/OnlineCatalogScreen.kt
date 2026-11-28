@@ -710,6 +710,7 @@ internal fun OnlineProductEditor(
     EdMotorBottomSheet(
         onDismissRequest = { if (!state.busy) onDismiss() },
         dismissEnabled = !state.busy,
+        errorMessage = formError,
         title = { Text(if (product == null) "Registrar repuesto" else "Editar repuesto") },
         text = {
             Column(
@@ -755,9 +756,6 @@ internal fun OnlineProductEditor(
                         enabled = !state.busy,
                         onClick = { stagedImage = null; stagedResource = 0; imagePath = null }
                     ) { Text("Quitar foto") }
-                }
-                formError?.let { message ->
-                    Text(message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                 }
             }
         },

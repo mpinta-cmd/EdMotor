@@ -35,6 +35,8 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -92,33 +94,27 @@ private enum class AccessEntry(val reason: String? = null) {
     GARAGE("Crea tu perfil de cliente para guardar tus vehículos y consultar su historial.")
 }
 
-private const val CHECKOUT_ROUTE = "finalizarCompra"
-private const val PURCHASE_RECEIPT_ROUTE = "compraConfirmada"
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun OnlineWorkspace(vm: OnlineViewModel, state: OnlineState) {
     val user = state.user
     val workshop = user?.role == UserRole.WORKSHOP.name
     val client = user?.role == UserRole.CLIENT.name
-    var route by rememberSaveable { mutableStateOf(Routes.HOME) }
+    var navigation by rememberSaveable(stateSaver = OnlineNavigation.Saver) { mutableStateOf(OnlineNavigation()) }
     var detailProductId by rememberSaveable { mutableStateOf<Long?>(null) }
-    var cartReturnsToProduct by rememberSaveable { mutableStateOf(false) }
     var receiptOrderId by rememberSaveable { mutableStateOf<Long?>(null) }
     var calendarDay by rememberSaveable { mutableStateOf<Long?>(null) }
     var accessEntry by rememberSaveable { mutableStateOf<AccessEntry?>(null) }
+    var screenOwnerId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var screenSessionVersion by rememberSaveable { mutableIntStateOf(0) }
     var profileMenu by remember { mutableStateOf(false) }
     val snackbars = remember { SnackbarHostState() }
-    val screenState = rememberSaveableStateHolder()
+    val screenState = key(screenSessionVersion) { rememberSaveableStateHolder() }
     val cartCount = state.cart.values.sumOf { it.toLong() }
-    val activeRoute = when {
-        !client && route == Routes.RATINGS -> Routes.HOME
-        route == Routes.PRODUCT_DETAIL && detailProductId == null -> Routes.HOME
-        workshop && (route == Routes.CAR || route == CHECKOUT_ROUTE || route == PURCHASE_RECEIPT_ROUTE) -> Routes.HOME
-        user == null && route == CHECKOUT_ROUTE -> Routes.CAR
-        user == null && (route == Routes.ORDER_MANAGEMENT || route == PURCHASE_RECEIPT_ROUTE) -> Routes.PROFILE
-        else -> route
-    }
+    val sessionResolved = state.sessionResolution == OnlineSessionResolution.RESOLVED
+    val activeNavigation = navigation.forSession(state.sessionResolution, user?.role, detailProductId != null)
+    val activeRoute = activeNavigation.route
+    val waitingForSession = !sessionResolved && requiresVerifiedSession(activeRoute)
     val inProductDetail = activeRoute == Routes.PRODUCT_DETAIL
     val ownerSession = vm.inventoryOwnerSession(user?.id)
     val inventoryAccess = if (ownerSession != null) {
@@ -160,17 +156,41 @@ private fun OnlineWorkspace(vm: OnlineViewModel, state: OnlineState) {
         accessEntry = entry
     }
 
-    fun openCart(fromProductDetail: Boolean = false) {
-        cartReturnsToProduct = fromProductDetail
-        route = Routes.CAR
+    fun openRoute(route: String) {
+        navigation = navigation.open(route)
     }
 
-    LaunchedEffect(user?.id) {
-        val enteringCheckout = accessEntry == AccessEntry.CART
-        if (enteringCheckout && user?.role == UserRole.CLIENT.name) {
-            route = CHECKOUT_ROUTE
-        } else if (activeRoute != route && (!enteringCheckout || user != null)) {
-            route = activeRoute
+    fun selectTab(route: String) {
+        navigation = OnlineNavigation(route)
+    }
+
+    fun returnToCart() {
+        if (navigation.route == CHECKOUT_ROUTE) {
+            navigation = navigation.back().takeIf { it.route == Routes.CAR } ?: OnlineNavigation(Routes.CAR)
+        } else {
+            openRoute(Routes.CAR)
+        }
+    }
+
+    fun openPurchasedOrders() {
+        navigation = OnlineNavigation(Routes.ORDER_MANAGEMENT, listOf(Routes.PROFILE))
+    }
+
+    LaunchedEffect(state.sessionResolution, user?.id) {
+        if (!sessionResolved) return@LaunchedEffect
+        val leavingVerifiedAccount = screenOwnerId != null && screenOwnerId != user?.id
+        if (screenOwnerId != user?.id) {
+            if (leavingVerifiedAccount) {
+                detailProductId = detailProductId.takeIf { inProductDetail }
+                receiptOrderId = null
+                calendarDay = null
+                accessEntry = null
+            }
+            screenOwnerId = user?.id
+            screenSessionVersion++
+        }
+        if (accessEntry != AccessEntry.CART || user != null) {
+            navigation = if (leavingVerifiedAccount) OnlineNavigation(activeRoute) else activeNavigation
         }
         if (user != null) accessEntry = null
         profileMenu = false
@@ -182,7 +202,7 @@ private fun OnlineWorkspace(vm: OnlineViewModel, state: OnlineState) {
         val orderId = state.checkoutReceiptId ?: return@LaunchedEffect
         if (activeRoute == CHECKOUT_ROUTE) {
             receiptOrderId = orderId
-            route = PURCHASE_RECEIPT_ROUTE
+            navigation = OnlineNavigation(PURCHASE_RECEIPT_ROUTE)
         }
         vm.clearCheckoutReceipt()
     }
@@ -194,7 +214,7 @@ private fun OnlineWorkspace(vm: OnlineViewModel, state: OnlineState) {
     }
 
     val entry = accessEntry
-    if (entry != null && user == null) {
+    if (entry != null && user == null && state.sessionResolution != OnlineSessionResolution.RESTORING) {
         CredentialAccessScreen(
             isSubmitting = state.busy,
             message = state.configurationError ?: state.message?.text,
@@ -212,7 +232,7 @@ private fun OnlineWorkspace(vm: OnlineViewModel, state: OnlineState) {
             accessReason = entry.reason,
             onDismiss = {
                 vm.clearMessage()
-                if (entry == AccessEntry.CART) route = Routes.CAR
+                if (entry == AccessEntry.CART) returnToCart()
                 accessEntry = null
             }
         )
@@ -220,13 +240,7 @@ private fun OnlineWorkspace(vm: OnlineViewModel, state: OnlineState) {
     }
 
     BackHandler(activeRoute != Routes.HOME) {
-        route = when (activeRoute) {
-            CHECKOUT_ROUTE -> Routes.CAR
-            Routes.CAR -> if (cartReturnsToProduct && detailProductId != null) Routes.PRODUCT_DETAIL else Routes.HOME
-            PURCHASE_RECEIPT_ROUTE -> Routes.ORDER_MANAGEMENT
-            Routes.ORDER_MANAGEMENT -> Routes.PROFILE
-            else -> Routes.HOME
-        }
+        navigation = activeNavigation.back()
     }
 
     Scaffold(
@@ -251,7 +265,7 @@ private fun OnlineWorkspace(vm: OnlineViewModel, state: OnlineState) {
                 },
                 actions = {
                     if (!workshop) {
-                        IconButton(onClick = { openCart() }) {
+                        IconButton(onClick = ::returnToCart) {
                             BadgedBox(badge = {
                                 if (cartCount > 0) Badge { Text(if (cartCount > 99) "99+" else cartCount.toString()) }
                             }) {
@@ -285,7 +299,7 @@ private fun OnlineWorkspace(vm: OnlineViewModel, state: OnlineState) {
                                 HorizontalDivider()
                                 DropdownMenuItem(
                                     text = { Text("Mi Garaje") },
-                                    onClick = { profileMenu = false; route = Routes.PROFILE }
+                                    onClick = { profileMenu = false; selectTab(Routes.PROFILE) }
                                 )
                                 if (inventoryAccess != null) {
                                     DropdownMenuItem(
@@ -297,7 +311,7 @@ private fun OnlineWorkspace(vm: OnlineViewModel, state: OnlineState) {
                                 if (!workshop) {
                                     DropdownMenuItem(
                                         text = { Text("Mis pedidos") },
-                                        onClick = { profileMenu = false; route = Routes.ORDER_MANAGEMENT }
+                                        onClick = { profileMenu = false; openRoute(Routes.ORDER_MANAGEMENT) }
                                     )
                                     DropdownMenuItem(
                                         text = { Text("Actualizar datos") },
@@ -308,7 +322,7 @@ private fun OnlineWorkspace(vm: OnlineViewModel, state: OnlineState) {
                                 DropdownMenuItem(
                                     text = { Text("Cerrar sesión") },
                                     enabled = !state.busy,
-                                    onClick = { profileMenu = false; route = Routes.HOME; vm.logout() }
+                                    onClick = { profileMenu = false; selectTab(Routes.HOME); vm.logout() }
                                 )
                             }
                         }
@@ -322,13 +336,13 @@ private fun OnlineWorkspace(vm: OnlineViewModel, state: OnlineState) {
                 pendingOrderCount = if (workshop) state.orders.count { it.status == "PENDING" } else 0,
                 pendingAppointmentCount = if (workshop) state.appointments.count { it.status == "PENDING" } else 0,
                 showRatings = client,
-                onNavigate = { route = it }
+                onNavigate = ::selectTab
             )
         },
         snackbarHost = { SnackbarHost(snackbars) }
     ) { insets ->
         Column(Modifier.fillMaxSize().padding(insets).consumeWindowInsets(insets)) {
-            if (syncNotice != null) {
+            if (syncNotice != null && !waitingForSession) {
                 Column(Modifier.padding(horizontal = 16.dp)) {
                     Text(
                         syncNotice,
@@ -341,6 +355,15 @@ private fun OnlineWorkspace(vm: OnlineViewModel, state: OnlineState) {
                 }
             }
             Box(Modifier.weight(1f).fillMaxSize()) {
+                if (waitingForSession) {
+                    val restoring = state.sessionResolution == OnlineSessionResolution.RESTORING
+                    OnlineConnectionNotice(
+                        message = if (restoring) "Restaurando tu sesión…" else "No pudimos verificar tu sesión.",
+                        working = restoring,
+                        onRetry = if (restoring) null else vm::refresh
+                    )
+                    return@Box
+                }
                 val screenKey = if (inProductDetail) "$activeRoute:$detailProductId" else activeRoute
                 screenState.SaveableStateProvider("${user?.id ?: "guest"}:$screenKey") { when (activeRoute) {
                     Routes.DASHBOARD -> DashboardScreen(
@@ -355,7 +378,7 @@ private fun OnlineWorkspace(vm: OnlineViewModel, state: OnlineState) {
                     )
                     Routes.PROFILE -> if (user == null) GuestGarageScreen(
                         onCreateAccount = { openAccess(AccessEntry.GARAGE) },
-                        onBrowseCatalog = { route = Routes.HOME }
+                        onBrowseCatalog = { selectTab(Routes.HOME) }
                     ) else OnlineGarageScreen(
                         vm = vm,
                         state = state,
@@ -364,22 +387,26 @@ private fun OnlineWorkspace(vm: OnlineViewModel, state: OnlineState) {
                                 appointment.scheduledAtMillis,
                                 TimeZone.getTimeZone("America/Bogota")
                             )
-                            route = Routes.APPOINTMENTS
+                            openRoute(Routes.APPOINTMENTS)
                         },
-                        onOpenOrders = { route = Routes.ORDER_MANAGEMENT }
+                        onOpenOrders = { openRoute(Routes.ORDER_MANAGEMENT) }
                     )
                     Routes.APPOINTMENTS -> if (user == null) {
                         GuestAppointmentsScreen(onAuthenticate = { openAccess(AccessEntry.APPOINTMENTS) })
                     } else {
-                        OnlineAppointmentsScreen(vm, state, calendarDay, onOpenGarage = { route = Routes.PROFILE }) {
+                        OnlineAppointmentsScreen(vm, state, calendarDay, onOpenGarage = { openRoute(Routes.PROFILE) }) {
                             calendarDay = null
+                        }
+                        // A date opened from the garage returns to that entry point in one step.
+                        BackHandler(enabled = activeNavigation.origins.lastOrNull() == Routes.PROFILE) {
+                            navigation = activeNavigation.back()
                         }
                     }
                     Routes.ORDER_MANAGEMENT -> OnlineOrdersScreen(vm, state)
                     Routes.RATINGS -> OnlineRatingsScreen(
                         state,
                         onRate = vm::rateProduct,
-                        onOpenOrders = { route = Routes.ORDER_MANAGEMENT }
+                        onOpenOrders = { openRoute(Routes.ORDER_MANAGEMENT) }
                     )
                     Routes.PRODUCT_DETAIL -> when {
                         workshop && inventoryAccess == null -> OnlineConnectionNotice("Verificando el perfil del dueño…", working = true)
@@ -388,30 +415,30 @@ private fun OnlineWorkspace(vm: OnlineViewModel, state: OnlineState) {
                             vm = vm,
                             state = state,
                             productId = requireNotNull(detailProductId),
-                            onBack = { route = Routes.HOME },
-                            onOpenCart = { openCart(fromProductDetail = true) }
+                            onBack = { navigation = activeNavigation.back() },
+                            onOpenCart = { openRoute(Routes.CAR) }
                         )
                     }
                     Routes.CAR -> OnlineCartScreen(
                         vm, state, vm::changeCartQuantity,
                         onCheckout = {
-                            route = CHECKOUT_ROUTE
+                            openRoute(CHECKOUT_ROUTE)
                             if (user == null) openAccess(AccessEntry.CART)
                         },
-                        onBrowseCatalog = { route = Routes.HOME }
+                        onBrowseCatalog = { selectTab(Routes.HOME) }
                     )
                     CHECKOUT_ROUTE -> OnlineCheckoutScreen(
                         state,
                         onConfirmPurchase = vm::confirmPurchase,
-                        onBackToCart = { route = Routes.CAR }
+                        onBackToCart = ::returnToCart
                     )
                     PURCHASE_RECEIPT_ROUTE -> {
                         val order = state.orders.firstOrNull { it.id == receiptOrderId }
                         if (order != null) {
                             OnlinePurchaseReceipt(
                                 order,
-                                onViewOrders = { route = Routes.ORDER_MANAGEMENT },
-                                onBrowseCatalog = { route = Routes.HOME }
+                                onViewOrders = ::openPurchasedOrders,
+                                onBrowseCatalog = { selectTab(Routes.HOME) }
                             )
                         } else {
                             val ordersSync = state.syncStatus(OnlineResource.ORDERS)
@@ -425,7 +452,7 @@ private fun OnlineWorkspace(vm: OnlineViewModel, state: OnlineState) {
                                     if (loading) "Consultando la compra…" else "Consulta el estado de tu compra en Mis pedidos.",
                                     textAlign = TextAlign.Center
                                 )
-                                TextButton(onClick = { route = Routes.ORDER_MANAGEMENT }) { Text("Ir a Mis pedidos") }
+                                TextButton(onClick = ::openPurchasedOrders) { Text("Ir a Mis pedidos") }
                             }
                         }
                     }
@@ -447,11 +474,11 @@ private fun OnlineWorkspace(vm: OnlineViewModel, state: OnlineState) {
                                 onRemoveFromCart = vm::removeFromCart,
                                 onToggleFavorite = vm::toggleFavorite,
                                 voiceSearch = voiceSearch,
-                                onOpenAppointments = { route = Routes.APPOINTMENTS },
-                                onReviewOrder = { openCart() },
+                                onOpenAppointments = { openRoute(Routes.APPOINTMENTS) },
+                                onReviewOrder = { openRoute(Routes.CAR) },
                                 onOpenProduct = { productId ->
                                     detailProductId = productId
-                                    route = Routes.PRODUCT_DETAIL
+                                    openRoute(Routes.PRODUCT_DETAIL)
                                 }
                             )
                         }
@@ -463,11 +490,12 @@ private fun OnlineWorkspace(vm: OnlineViewModel, state: OnlineState) {
 }
 
 @Composable
-private fun OnlineConnectionNotice(message: String, working: Boolean = false) {
+private fun OnlineConnectionNotice(message: String, working: Boolean = false, onRetry: (() -> Unit)? = null) {
     Box(Modifier.fillMaxSize().padding(28.dp), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
             if (working) CircularProgressIndicator()
             Text(message, textAlign = TextAlign.Center)
+            if (onRetry != null) TextButton(onClick = onRetry) { Text("Reintentar") }
         }
     }
 }

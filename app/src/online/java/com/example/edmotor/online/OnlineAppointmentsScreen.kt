@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -180,6 +179,7 @@ private fun MaintenanceReportDialog(
     EdMotorBottomSheet(
         onDismissRequest = { if (!saving) onDismiss() },
         dismissEnabled = !saving,
+        errorMessage = message,
         title = { Text("Registrar mantenimiento") },
         text = {
             Column(
@@ -204,7 +204,6 @@ private fun MaintenanceReportDialog(
                     isError = mileage.isNotBlank() && kilometers == null,
                     enabled = !saving
                 )
-                message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
         },
         confirmButton = {

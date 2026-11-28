@@ -310,6 +310,7 @@ private fun AddOnlineVehicleDialog(
             },
             dismissEnabled = searchYear != null || !submitting,
             scrollBody = searchYear == null,
+            errorMessage = message.takeIf { searchYear == null },
             title = { Text(if (searchYear == null) "Registrar mi vehículo" else "Modelos de vehículo") },
             text = {
                 if (searchYear != null) {
@@ -353,7 +354,6 @@ private fun AddOnlineVehicleDialog(
                         )
                         OutlinedTextField(model, { model = it.take(80) }, label = { Text("Modelo") }, singleLine = true, enabled = !submitting)
                         OutlinedTextField(plate, { plate = it.take(20) }, label = { Text("Placa (opcional)") }, singleLine = true, enabled = !submitting)
-                        message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                     }
                 }
             },

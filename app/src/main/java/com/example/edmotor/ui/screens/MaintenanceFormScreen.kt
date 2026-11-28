@@ -563,6 +563,7 @@ fun MaintenanceFormScreen(
             onDismissRequest = { if (!isCreatingProduct) showNewProductDialog = false },
             dismissEnabled = !isCreatingProduct,
             scrollBody = false,
+            errorMessage = newProductError,
             title = { Text("Agregar repuesto al inventario") },
             text = {
                 Column(
@@ -592,9 +593,6 @@ fun MaintenanceFormScreen(
                         onClick = { quickPhotoPicker.launch(arrayOf("image/*")) },
                         modifier = Modifier.fillMaxWidth()
                     ) { Text(if (newProductImageUri.isNullOrBlank()) "Elegir foto del dispositivo" else "Cambiar foto") }
-                    if (newProductError != null) {
-                        Text(newProductError.orEmpty(), color = MaterialTheme.colorScheme.error)
-                    }
                 }
             },
             confirmButton = {

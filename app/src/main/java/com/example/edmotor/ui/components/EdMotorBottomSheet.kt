@@ -21,6 +21,7 @@ import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -29,7 +30,9 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -47,7 +50,8 @@ internal fun EdMotorBottomSheet(
     icon: (@Composable () -> Unit)? = null,
     dismissEnabled: Boolean = true,
     scrollBody: Boolean = true,
-    bodyHorizontalPadding: Dp = 22.dp
+    bodyHorizontalPadding: Dp = 22.dp,
+    errorMessage: String? = null
 ) {
     val canDismiss by rememberUpdatedState(dismissEnabled)
     val sheetState = rememberModalBottomSheetState(
@@ -110,12 +114,20 @@ internal fun EdMotorBottomSheet(
                     }
                 }
             }
-            if (dismissButton != null || confirmButton != null) {
+            if (dismissButton != null || confirmButton != null || errorMessage != null) {
                 Column(
                     Modifier.fillMaxWidth().padding(horizontal = 22.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     HorizontalDivider(color = colors.outlineVariant)
+                    if (errorMessage != null) {
+                        Text(
+                            text = errorMessage,
+                            modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
+                            color = colors.error,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
                     FlowRow(
                         Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),

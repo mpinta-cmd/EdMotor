@@ -50,7 +50,8 @@ class OnlineViewModel(private val app: Application) : AndroidViewModel(app) {
             products = if (api == null) referenceCatalog else emptyList(),
             cart = cartStore?.read().orEmpty(),
             favoriteProductIds = cartStore?.favorites().orEmpty(),
-            configurationError = if (api == null) "Configura una URL HTTPS válida para el servidor de EdMotor." else null
+            configurationError = if (api == null) "Configura una URL HTTPS válida para el servidor de EdMotor." else null,
+            sessionResolution = if (api == null) OnlineSessionResolution.RESOLVED else OnlineSessionResolution.RESTORING
         )
     )
     val state = _state.asStateFlow()
@@ -132,10 +133,12 @@ class OnlineViewModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     private suspend fun restoreSession(): LiveSession? {
+        _state.update { it.copy(sessionResolution = OnlineSessionResolution.RESTORING) }
         return try {
             val token = withContext(Dispatchers.IO) { requireNotNull(sessionStore).load() }
             if (token == null) {
                 restoreAllowed = false
+                _state.update { it.copy(sessionResolution = OnlineSessionResolution.RESOLVED) }
                 return null
             }
             val user = requireNotNull(api).service.me("Bearer $token")
@@ -146,6 +149,7 @@ class OnlineViewModel(private val app: Application) : AndroidViewModel(app) {
             throw error
         } catch (error: Exception) {
             if (unauthorized(error)) expireSession()
+            else _state.update { it.copy(sessionResolution = OnlineSessionResolution.UNAVAILABLE) }
             closeErrorResponse(error)
             null
         }
@@ -167,10 +171,17 @@ class OnlineViewModel(private val app: Application) : AndroidViewModel(app) {
                 Triple(emptyMap(), null, store.favorites(clientId))
             }
         }
-        resetSession()
+        imageMemory.evictAll()
         restoreAllowed = true
         liveSession = session
-        _state.update { it.copy(user = session.user, cart = cart, pendingOrder = pending, favoriteProductIds = favorites) }
+        _state.update {
+            it.withClearedSessionData().copy(
+                user = session.user,
+                cart = cart,
+                pendingOrder = pending,
+                favoriteProductIds = favorites
+            )
+        }
     }
 
     private suspend fun loadCatalogCache() {
@@ -585,7 +596,10 @@ class OnlineViewModel(private val app: Application) : AndroidViewModel(app) {
                 _state.update { it.copy(busy = false) }
             }
             completion?.invoke()
-            if (needsRefresh || (completion == null && _state.value.syncStatus(OnlineResource.CATALOG).waitingForFirstData)) {
+            val state = _state.value
+            val startupReadInterrupted = state.sessionResolution == OnlineSessionResolution.RESTORING ||
+                state.syncStatus(OnlineResource.CATALOG).waitingForFirstData
+            if (needsRefresh || (completion == null && startupReadInterrupted)) {
                 refresh()
             }
         }
@@ -635,17 +649,15 @@ class OnlineViewModel(private val app: Application) : AndroidViewModel(app) {
         imageMemory.evictAll()
         val guestCart = cartStore?.read().orEmpty()
         val guestFavorites = cartStore?.favorites().orEmpty()
-        _state.update {
-            OnlineState(
-                busy = it.busy,
-                configurationError = it.configurationError,
-                products = it.products,
-                cart = guestCart,
-                favoriteProductIds = guestFavorites,
-                sync = mapOf(OnlineResource.CATALOG to it.syncStatus(OnlineResource.CATALOG))
-            )
-        }
+        _state.update { it.withClearedSessionData().copy(cart = guestCart, favoriteProductIds = guestFavorites) }
     }
+
+    private fun OnlineState.withClearedSessionData() = OnlineState(
+        busy = busy,
+        configurationError = configurationError,
+        products = products,
+        sync = mapOf(OnlineResource.CATALOG to syncStatus(OnlineResource.CATALOG))
+    )
 
     private fun showMessage(text: String, isError: Boolean) = _state.update { it.copy(message = OnlineMessage(text, isError)) }
 

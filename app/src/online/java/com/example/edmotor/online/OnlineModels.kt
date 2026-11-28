@@ -19,6 +19,8 @@ data class OnlineMessage(val text: String, val isError: Boolean)
 
 enum class OnlineResource { CATALOG, ORDERS, VEHICLES, APPOINTMENTS, MAINTENANCE, RATINGS }
 
+enum class OnlineSessionResolution { RESTORING, UNAVAILABLE, RESOLVED }
+
 data class OnlineSyncStatus(val loaded: Boolean = false, val failures: Int = 0) {
     val retrying: Boolean get() = failures == 1
     val unavailable: Boolean get() = failures >= 2
@@ -43,7 +45,8 @@ data class OnlineState(
     val eligibleRatings: List<OnlineRatingItem> = emptyList(),
     val vehicles: List<OnlineVehicle> = emptyList(),
     val appointments: List<OnlineAppointment> = emptyList(),
-    val maintenance: List<OnlineMaintenance> = emptyList()
+    val maintenance: List<OnlineMaintenance> = emptyList(),
+    val sessionResolution: OnlineSessionResolution = OnlineSessionResolution.RESOLVED
 ) {
     internal val hasReferenceCatalog: Boolean get() = (products.firstOrNull()?.id ?: 0L) < 0L
 
