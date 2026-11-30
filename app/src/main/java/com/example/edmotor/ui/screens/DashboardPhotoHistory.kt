@@ -75,6 +75,7 @@ internal fun DashboardPhotoHistory(
     evidenceScope: String,
     repository: DashboardEvidenceRepository,
     initialPhotoId: Long?,
+    handleSystemBack: Boolean = true,
     onBack: () -> Unit
 ) {
     key(evidenceScope, initialPhotoId) {
@@ -98,7 +99,7 @@ internal fun DashboardPhotoHistory(
             deleteFailed = false
             selectedPhotoId = null
         }
-        BackHandler {
+        BackHandler(enabled = handleSystemBack) {
             if (!deleting) {
                 if (selectedPhotoId != null) returnToHistory() else onBack()
             }

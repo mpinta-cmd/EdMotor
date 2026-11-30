@@ -97,6 +97,7 @@ fun AppointmentsScreen(
     requestedCalendarDay: Long? = null,
     timeZone: TimeZone = TimeZone.getDefault(),
     onOpenGarage: (() -> Unit)? = null,
+    handleSystemBack: Boolean = true,
     onCalendarDayHandled: () -> Unit = {}
 ) {
     var selectedSection by rememberSaveable(isWorkshop) { mutableStateOf(AppointmentSection.REQUESTS) }
@@ -180,8 +181,9 @@ fun AppointmentsScreen(
             }
         }
     }
-    BackHandler(enabled = selectedSection == AppointmentSection.ALL ||
-        (selectedSection == AppointmentSection.CALENDAR && requestTabAvailable)
+    BackHandler(
+        enabled = handleSystemBack && (selectedSection == AppointmentSection.ALL ||
+            (selectedSection == AppointmentSection.CALENDAR && requestTabAvailable))
     ) {
         awaitingActiveAfterCalendarLink = false
         selectedSection = AppointmentSection.REQUESTS

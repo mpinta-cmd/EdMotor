@@ -4,6 +4,7 @@ import android.content.ContentResolver
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.DrawableRes
@@ -220,8 +221,10 @@ internal fun OnlineCatalogScreen(
     }
 
     val density = LocalDensity.current
-    val keepSearchVisible = WindowInsets.ime.getBottom(density) > 0 || voiceSearch.isListening
+    val keyboardVisible = WindowInsets.ime.getBottom(density) > 0
+    val keepSearchVisible = keyboardVisible || voiceSearch.isListening
     val atCatalogStart by remember(gridState) { derivedStateOf { !gridState.canScrollBackward } }
+    val categoriesAtStart by remember(categoryRowState) { derivedStateOf { !categoryRowState.canScrollBackward } }
     val latestKeepSearchVisible by rememberUpdatedState(keepSearchVisible)
     val canHideBars by rememberUpdatedState(products.size > 2)
     val motion = remember(density) {
@@ -282,6 +285,25 @@ internal fun OnlineCatalogScreen(
             appliedFilters = filters
         }
     }
+
+    fun resetCatalog() {
+        voiceSearch.editQuery("")
+        chosenCategory = null
+        selectedVehicleBrand = null
+        selectedVehicleModel = null
+        selectedYear = null
+        availableOnly = false
+        barsTarget.floatValue = 0f
+        scope.launch {
+            if (!hasFilters) gridState.scrollToItem(0)
+            categoryRowState.scrollToItem(0)
+        }
+    }
+    BackHandler(
+        enabled = !keyboardVisible &&
+            (hasFilters || voiceSearch.query.isNotEmpty() || voiceSearch.isListening || !atCatalogStart || !categoriesAtStart),
+        onBack = ::resetCatalog
+    )
 
     Column(Modifier.fillMaxSize()) {
         OnlineCatalogSlidingBar(
@@ -368,14 +390,7 @@ internal fun OnlineCatalogScreen(
                     Column {
                         OnlineListNote(message)
                         if (hasFilters) {
-                            TextButton(onClick = {
-                                voiceSearch.editQuery("")
-                                chosenCategory = null
-                                selectedVehicleBrand = null
-                                selectedVehicleModel = null
-                                selectedYear = null
-                                availableOnly = false
-                            }) {
+                            TextButton(onClick = ::resetCatalog) {
                                 Text("Ver todos los repuestos")
                             }
                         }

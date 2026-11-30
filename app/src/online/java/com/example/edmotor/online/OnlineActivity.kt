@@ -12,8 +12,10 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccountCircle
@@ -50,6 +52,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -318,7 +321,20 @@ private fun OnlineWorkspace(
     }
 
     val entry = accessEntry
-    if (entry != null && user == null && state.sessionResolution != OnlineSessionResolution.RESTORING) {
+    val showingAccess = entry != null && user == null && state.sessionResolution != OnlineSessionResolution.RESTORING
+    val keyboardVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    BackHandler(enabled = !keyboardVisible && (showingAccess || activeRoute != Routes.HOME)) {
+        if (!showingAccess || !state.busy) {
+            if (showingAccess) vm.clearMessage()
+            accessEntry = null
+            profileMenu = false
+            calendarDay = null
+            screenState.removeState("${user?.id ?: "guest"}:${Routes.HOME}")
+            selectTab(Routes.HOME)
+        }
+    }
+
+    if (showingAccess && entry != null) {
         CredentialAccessScreen(
             isSubmitting = state.busy,
             message = state.configurationError ?: state.message?.text,
@@ -334,6 +350,7 @@ private fun OnlineWorkspace(
             isOnlineMode = true,
             initiallyRegisterClient = entry != AccessEntry.PROFILE,
             accessReason = entry.reason,
+            handleSystemBack = false,
             onDismiss = {
                 vm.clearMessage()
                 if (entry == AccessEntry.CART) returnToCart()
@@ -341,10 +358,6 @@ private fun OnlineWorkspace(
             }
         )
         return
-    }
-
-    BackHandler(activeRoute != Routes.HOME) {
-        navigation = activeNavigation.back()
     }
 
     Scaffold(
@@ -493,6 +506,7 @@ private fun OnlineWorkspace(
                 val screenKey = if (inProductDetail) "$activeRoute:$detailProductId" else activeRoute
                 screenState.SaveableStateProvider("${user?.id ?: "guest"}:$screenKey") { when (activeRoute) {
                     Routes.DASHBOARD -> DashboardScreen(
+                        handleSystemBack = false,
                         evidenceScope = vm.onlineProfileScope(user?.id),
                         vehicles = if (user == null) emptyList() else state.vehicles
                             .filter { workshop || it.clientId == user.id }
@@ -524,10 +538,6 @@ private fun OnlineWorkspace(
                     } else {
                         OnlineAppointmentsScreen(vm, state, calendarDay, onOpenGarage = { openRoute(Routes.PROFILE) }) {
                             calendarDay = null
-                        }
-                        // A date opened from the garage returns to that entry point in one step.
-                        BackHandler(enabled = activeNavigation.origins.lastOrNull() == Routes.PROFILE) {
-                            navigation = activeNavigation.back()
                         }
                     }
                     Routes.ORDER_MANAGEMENT -> OnlineOrdersScreen(vm, state, requestedOrderId) { requestedOrderId = null }

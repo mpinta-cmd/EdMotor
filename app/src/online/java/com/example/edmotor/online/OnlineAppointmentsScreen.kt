@@ -146,6 +146,7 @@ internal fun OnlineAppointmentsScreen(
         requestedCalendarDay = requestedCalendarDay,
         timeZone = onlineWorkshopTimeZone,
         onOpenGarage = onOpenGarage,
+        handleSystemBack = false,
         onCalendarDayHandled = onCalendarDayHandled
     )
 

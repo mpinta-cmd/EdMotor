@@ -111,7 +111,8 @@ import java.util.Locale
 @Composable
 internal fun DashboardScreen(
     evidenceScope: String,
-    vehicles: List<DashboardEvidenceVehicle>
+    vehicles: List<DashboardEvidenceVehicle>,
+    handleSystemBack: Boolean = true
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -196,7 +197,13 @@ internal fun DashboardScreen(
         activity?.let { !ActivityCompat.shouldShowRequestPermissionRationale(it, Manifest.permission.CAMERA) } == true
 
     if (historyOpen) {
-        DashboardPhotoHistory(evidenceScope, evidence, initialHistoryPhotoId, onBack = { historyOpen = false })
+        DashboardPhotoHistory(
+            evidenceScope,
+            evidence,
+            initialHistoryPhotoId,
+            handleSystemBack = handleSystemBack,
+            onBack = { historyOpen = false }
+        )
         return
     }
 

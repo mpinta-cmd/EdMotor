@@ -81,6 +81,7 @@ fun CredentialAccessScreen(
     isOnlineMode: Boolean = false,
     initiallyRegisterClient: Boolean = false,
     accessReason: String? = null,
+    handleSystemBack: Boolean = true,
     onDismiss: (() -> Unit)? = null
 ) {
     var requestedMode by rememberSaveable(initiallyRegisterClient) {
@@ -140,7 +141,7 @@ fun CredentialAccessScreen(
         }
     }
 
-    BackHandler(enabled = mode != CredentialMode.SIGN_IN || onDismiss != null) {
+    BackHandler(enabled = handleSystemBack && (mode != CredentialMode.SIGN_IN || onDismiss != null)) {
         if (mode == CredentialMode.SIGN_IN) {
             if (!isSubmitting) onDismiss?.invoke()
         } else if (canEdit) {
