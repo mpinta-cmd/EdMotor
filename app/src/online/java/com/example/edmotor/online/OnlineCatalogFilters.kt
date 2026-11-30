@@ -55,7 +55,7 @@ internal fun OnlineCatalogRefinementFilters(
             FilterChip(
                 selected = vehicleSummary.isNotEmpty(),
                 onClick = { showVehicleFilters = true },
-                label = { Text("Vehículo y año") },
+                label = { Text("Vehículo y año", style = MaterialTheme.typography.labelMedium) },
                 leadingIcon = {
                     Icon(Icons.Outlined.DirectionsCar, null, Modifier.size(FilterChipDefaults.IconSize))
                 }
@@ -63,7 +63,7 @@ internal fun OnlineCatalogRefinementFilters(
             FilterChip(
                 selected = availableOnly,
                 onClick = { onAvailableOnlyChange(!availableOnly) },
-                label = { Text("Solo disponibles") },
+                label = { Text("Solo disponibles", style = MaterialTheme.typography.labelMedium) },
                 leadingIcon = {
                     Icon(
                         if (availableOnly) Icons.Outlined.CheckCircle else Icons.Outlined.Inventory2,
