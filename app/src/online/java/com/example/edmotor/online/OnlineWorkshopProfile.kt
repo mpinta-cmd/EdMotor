@@ -1,6 +1,5 @@
 package com.example.edmotor.online
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,7 +10,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -40,7 +38,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -48,7 +45,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.edmotor.ui.components.EdMotorBottomSheet
@@ -63,8 +59,10 @@ private const val WORKSHOP_ADDRESS_MAX = 240
 @Composable
 internal fun OnlineWorkshopProfilePane(
     profile: OnlineWorkshopProfileState,
+    mapPreview: OnlineWorkshopMapPreviewState,
     isWorkshop: Boolean,
     onRetry: () -> Unit,
+    onLoadMap: (String) -> Unit,
     onSave: (String?, String?, String?, Boolean) -> Unit
 ) {
     val context = LocalContext.current
@@ -95,7 +93,10 @@ internal fun OnlineWorkshopProfilePane(
 
             if (details != null) {
                 WorkshopContactCard(details.phone) { phone -> openAppointmentContact(context, phone, viaWhatsApp = false) }
-                WorkshopLocationCard(details.address) { address -> openWorkshopMap(context, address) }
+                WorkshopLocationCard(details.address, mapPreview, onLoadMap) { address ->
+                    val destination = mapPreview.point?.takeIf { mapPreview.address == address } ?: address
+                    openWorkshopMap(context, destination)
+                }
             }
 
             WorkshopSection(title = "Acerca de nosotros", icon = Icons.Outlined.Info) {
@@ -124,60 +125,18 @@ internal fun OnlineWorkshopProfilePane(
 
 @Composable
 private fun WorkshopHero(details: OnlineWorkshopProfile?, avatar: ByteArray?, openEditor: (() -> Unit)?) {
-    val colors = MaterialTheme.colorScheme
     val ownerName = details?.displayName?.takeIf { it.isNotBlank() }
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.extraLarge,
-        color = colors.primaryContainer,
-        contentColor = colors.onPrimaryContainer
+    OnlineProfileCover(
+        displayName = ownerName ?: "EdMotor",
+        avatar = avatar,
+        coverLabel = "EdMotor Automotriz",
+        subtitle = "Dueño del taller".takeIf { ownerName != null },
+        avatarContentDescription = "Foto del dueño del taller".takeIf { avatar != null }
     ) {
-        Column(
-            Modifier.background(Brush.verticalGradient(listOf(colors.primaryContainer, colors.surfaceContainer)))
-                .padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (ownerName != null) {
-                    OnlineProfileAvatar(
-                        ownerName,
-                        avatar,
-                        Modifier.size(64.dp).then(
-                            if (avatar != null) Modifier.semantics { contentDescription = "Foto del dueño del taller" }
-                            else Modifier
-                        )
-                    )
-                } else {
-                    Surface(shape = CircleShape, color = colors.surface) {
-                        Box(Modifier.size(64.dp), contentAlignment = Alignment.Center) {
-                            Icon(Icons.Outlined.Storefront, contentDescription = null, tint = colors.primary)
-                        }
-                    }
-                }
-
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text(
-                        "EdMotor Automotriz",
-                        modifier = Modifier.semantics { heading() },
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
-                    )
-                    if (ownerName != null) {
-                        Text(ownerName, style = MaterialTheme.typography.titleMedium)
-                        Text("Dueño del taller", style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-            }
-
-            if (openEditor != null) {
-                OutlinedButton(onClick = openEditor, modifier = Modifier.fillMaxWidth()) {
-                    Icon(Icons.Outlined.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Text("Editar ficha del taller", modifier = Modifier.padding(start = 8.dp))
-                }
+        if (openEditor != null) {
+            OutlinedButton(onClick = openEditor, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Outlined.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
+                Text("Editar ficha del taller", modifier = Modifier.padding(start = 8.dp))
             }
         }
     }
@@ -206,20 +165,25 @@ private fun WorkshopContactCard(phone: String?, openDialer: (String) -> Boolean)
 }
 
 @Composable
-private fun WorkshopLocationCard(address: String?, openMap: (String) -> Boolean) {
+private fun WorkshopLocationCard(
+    address: String?,
+    mapPreview: OnlineWorkshopMapPreviewState,
+    onLoadMap: (String) -> Unit,
+    openMap: (String) -> Boolean
+) {
     var launchFailed by remember(address) { mutableStateOf(false) }
     WorkshopSection(title = "Ubicación", icon = Icons.Outlined.LocationOn) {
         if (address.isNullOrBlank()) {
             Text("El taller aún no ha publicado su dirección.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         } else {
-            Text(address, style = MaterialTheme.typography.bodyLarge)
-            Button(
-                onClick = { launchFailed = !openMap(address) },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Icon(Icons.Outlined.LocationOn, contentDescription = null, modifier = Modifier.size(18.dp))
-                Text("Abrir en Google Maps", modifier = Modifier.padding(start = 8.dp))
-            }
+            Text(address, style = MaterialTheme.typography.titleMedium)
+            OnlineWorkshopMapPreview(
+                address = address,
+                preview = mapPreview,
+                onOpen = { launchFailed = !openMap(address) },
+                modifier = Modifier.fillMaxWidth(),
+                onLoad = { onLoadMap(address) }
+            )
             if (launchFailed) WorkshopInlineError("No se pudo abrir Google Maps.")
         }
     }

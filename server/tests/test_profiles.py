@@ -1,3 +1,5 @@
+import hashlib
+import json
 import os
 import secrets
 from datetime import UTC, datetime, timedelta
@@ -15,6 +17,7 @@ from psycopg.conninfo import conninfo_to_dict, make_conninfo
 from edmotor.auth import bootstrap_owner
 from edmotor.db import SQL_DIRECTORY, migrate, open_database
 from edmotor.profiles import BOGOTA, MAX_AVATAR_BYTES
+from edmotor import workshop_maps
 
 
 AUTH = "/api/v1/auth"
@@ -23,6 +26,7 @@ AVATAR = f"{PROFILE}/avatar"
 APPOINTMENTS = "/api/v1/appointments"
 WORKSHOP_PROFILE = "/api/v1/workshop-profile"
 WORKSHOP_AVATAR = f"{WORKSHOP_PROFILE}/avatar"
+WORKSHOP_MAP = f"{WORKSHOP_PROFILE}/map"
 EMPTY_PROFILE = {"phone": None, "alternatePhone": None, "birthDate": None, "avatarVersion": None}
 PROFILE_MIGRATION = "012_user_profiles.sql"
 
@@ -418,3 +422,93 @@ def test_workshop_avatar_is_shared_only_by_owner_choice(accounts):
     assert api.put(WORKSHOP_PROFILE, headers=owner, json={"showAvatar": False}).status_code == 200
     assert api.get(WORKSHOP_AVATAR, headers=customer).status_code == 404
     assert api.get(AVATAR, headers=owner).content == photo.content
+
+
+def test_workshop_map_uses_only_the_current_address_and_revalidates_tiles(accounts, monkeypatch):
+    api, owner, customer, other = accounts
+    assert api.get(WORKSHOP_MAP).status_code == 401
+    assert api.get(WORKSHOP_MAP, headers=customer).status_code == 404
+    address = "4.598077, -74.076047"
+    assert api.put(WORKSHOP_PROFILE, headers=owner, json={"address": address}).status_code == 200
+
+    with Image.new("RGB", (256, 256), "#3498db") as tile, BytesIO() as output:
+        tile.save(output, format="PNG")
+        png = output.getvalue()
+    requests = []
+
+    def provider(host, path, headers, limit):
+        assert host == workshop_maps.TILE_HOST
+        assert path.startswith("/17/") and path.endswith(".png")
+        requests.append((path, headers))
+        cache_headers = {"cache-control": "max-age=1800", "etag": '"mock"', "content-type": "image/png"}
+        return (304, cache_headers, b"") if headers else (200, cache_headers, png)
+
+    monkeypatch.setattr(workshop_maps, "_provider_get", provider)
+    first = api.get(WORKSHOP_MAP, headers=customer)
+    assert first.status_code == 200
+    assert first.headers["content-type"] == "image/png"
+    assert first.headers["cache-control"] == "no-store"
+    assert first.headers["X-EdMotor-Map-Address"] == hashlib.sha256(address.encode()).hexdigest()
+    assert first.headers["X-EdMotor-Map-Point"] == "4.5980770,-74.0760470"
+    with Image.open(BytesIO(first.content)) as preview:
+        assert preview.size == (640, 320)
+        assert preview.getpixel((320, 160)) == (52, 152, 219)
+    visible = {path for path, _ in requests}
+    assert 1 <= len(visible) == len(requests) <= 6
+    assert api.get(WORKSHOP_MAP, headers=other).content == first.content
+    assert len(requests) == len(visible)
+
+    with open_database() as db:
+        db.execute("UPDATE workshop_map_cache SET preview_until = now() - interval '1 second'")
+        db.execute("UPDATE workshop_map_tiles SET fresh_until = now() - interval '1 second'")
+    assert api.get(WORKSHOP_MAP, headers=customer).content == first.content
+    assert {path for path, _ in requests[len(visible):]} == visible
+    assert all(headers == {"If-None-Match": '"mock"'} for _, headers in requests[len(visible):])
+
+    assert api.put(WORKSHOP_PROFILE, headers=owner, json={"address": None}).status_code == 200
+    assert api.get(WORKSHOP_MAP, headers=customer).status_code == 404
+    assert len(requests) == 2 * len(visible)
+
+
+def test_workshop_map_refuses_ambiguous_addresses_and_recognizes_exact_street_formats(accounts, monkeypatch):
+    api, owner, customer, _ = accounts
+    monkeypatch.setenv("EDMOTOR_PHOTON_GEOCODING", "1")
+    address = "Cl. 68 A # 23-30, Bogotá D.C."
+    assert api.put(WORKSHOP_PROFILE, headers=owner, json={"address": address}).status_code == 200
+    requests = []
+    candidate = {
+        "properties": {"street": "Calle 68A", "housenumber": "23-30", "city": "Bogotá"},
+        "geometry": {"type": "Point", "coordinates": [-74.07, 4.6]},
+    }
+    features = [
+        {"properties": {"name": "Bogotá"}, "geometry": {"type": "Point", "coordinates": [-74.1, 4.8]}},
+        candidate,
+        {**candidate, "geometry": {"type": "Point", "coordinates": [-74.2, 4.9]}},
+    ]
+
+    def provider(host, path, headers, limit):
+        assert host == workshop_maps.PHOTON_HOST and "layer=house" in path
+        requests.append(path)
+        return 200, {}, json.dumps({"features": features}).encode()
+
+    monkeypatch.setattr(workshop_maps, "_provider_get", provider)
+    assert api.get(WORKSHOP_MAP, headers=customer).status_code == 404
+    assert api.get(WORKSHOP_MAP, headers=owner).status_code == 404
+    assert len(requests) == 1
+    del features[2]
+    assert workshop_maps._locate(address) == (4.6, -74.07)
+    assert len(requests) == 2
+
+    def temporarily_unavailable(host, path, headers, limit):
+        assert host == workshop_maps.TILE_HOST
+        requests.append(path)
+        raise workshop_maps.MapProviderUnavailable()
+
+    monkeypatch.setattr(workshop_maps, "_provider_get", temporarily_unavailable)
+    assert api.put(WORKSHOP_PROFILE, headers=owner, json={"address": "4.6,-74.07"}).status_code == 200
+    unavailable = api.get(WORKSHOP_MAP, headers=customer)
+    assert unavailable.status_code == 503
+    assert unavailable.headers["retry-after"] == "60"
+    failed_request_count = len(requests)
+    assert api.get(WORKSHOP_MAP, headers=owner).status_code == 503
+    assert len(requests) == failed_request_count

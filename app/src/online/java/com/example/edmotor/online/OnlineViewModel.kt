@@ -52,6 +52,9 @@ class OnlineViewModel(private val app: Application) : AndroidViewModel(app) {
     private var workshopProfileJob: Job? = null
     private val _workshopProfile = MutableStateFlow(OnlineWorkshopProfileState())
     internal val workshopProfile = _workshopProfile.asStateFlow()
+    private var workshopMapJob: Job? = null
+    private val _workshopMapPreview = MutableStateFlow(OnlineWorkshopMapPreviewState())
+    internal val workshopMapPreview = _workshopMapPreview.asStateFlow()
     private val imageMemory = object : LruCache<String, ByteArray>(16 * 1024 * 1024) {
         override fun sizeOf(key: String, value: ByteArray): Int = value.size
     }
@@ -230,6 +233,44 @@ class OnlineViewModel(private val app: Application) : AndroidViewModel(app) {
             service.updateWorkshopProfile(auth, OnlineWorkshopProfileDetails(phone, about, address, showAvatar))
         }
 
+    internal fun loadWorkshopMapPreview(address: String) {
+        val service = api?.service ?: return
+        val session = liveSession ?: return
+        if (_workshopProfile.value.data?.address != address) return
+        val current = _workshopMapPreview.value
+        if (current.address == address && (current.image != null || workshopMapJob?.isActive == true)) return
+        workshopMapJob?.cancel()
+        _workshopMapPreview.value = OnlineWorkshopMapPreviewState(address = address, loading = true)
+        workshopMapJob = viewModelScope.launch {
+            try {
+                val preview = withContext(Dispatchers.IO) {
+                    val response = service.workshopMapPreview(session.auth)
+                    response.errorBody()?.close()
+                    if (response.code() == 401) return@withContext null
+                    response.body()?.use { body ->
+                        if (response.headers()["X-EdMotor-Map-Address"] != workshopAddressDigest(address)) {
+                            return@use null
+                        }
+                        OnlineWorkshopMapPreviewState(
+                            address = address,
+                            image = body.byteStream().readWithin(MAX_ACCOUNT_AVATAR_BYTES),
+                            point = verifiedWorkshopMapPoint(response.headers()["X-EdMotor-Map-Point"])
+                        )
+                    } ?: OnlineWorkshopMapPreviewState(address = address)
+                }
+                if (liveSession !== session || _workshopProfile.value.data?.address != address) return@launch
+                if (preview == null) requestExpiration(session)
+                else _workshopMapPreview.value = preview
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                if (liveSession === session && _workshopProfile.value.data?.address == address) {
+                    _workshopMapPreview.value = OnlineWorkshopMapPreviewState(address = address)
+                }
+            }
+        }
+    }
+
     private fun runWorkshopProfileRequest(
         saving: Boolean,
         request: suspend (OnlineService, String) -> OnlineWorkshopProfile
@@ -244,6 +285,10 @@ class OnlineViewModel(private val app: Application) : AndroidViewModel(app) {
             try {
                 val data = request(service, session.auth)
                 if (liveSession !== session) return@launch
+                if (_workshopMapPreview.value.address != data.address) {
+                    workshopMapJob?.cancel()
+                    _workshopMapPreview.value = OnlineWorkshopMapPreviewState()
+                }
                 val version = data.avatarVersion
                 val retainedAvatar = previous.avatar.takeIf { version != null && version == previous.data?.avatarVersion }
                 _workshopProfile.update { it.copy(data = data, avatar = retainedAvatar) }
@@ -1016,8 +1061,10 @@ class OnlineViewModel(private val app: Application) : AndroidViewModel(app) {
         statisticsJob?.cancel()
         accountProfileJob?.cancel()
         workshopProfileJob?.cancel()
+        workshopMapJob?.cancel()
         _accountProfile.value = OnlineAccountProfileState()
         _workshopProfile.value = OnlineWorkshopProfileState()
+        _workshopMapPreview.value = OnlineWorkshopMapPreviewState()
         _statisticsState.value = OnlineStatisticsState()
         api?.project?.let { OnlineBusinessNotifications.deactivate(app, it) }
         GpsMileageTracker.stop(app)

@@ -203,51 +203,36 @@ private fun AccountProfileHero(
     onRemovePhoto: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
-    Card(colors = CardDefaults.cardColors(contentColor = colors.onSurface)) {
-        Column(
-            Modifier.fillMaxWidth()
-                .background(Brush.verticalGradient(listOf(colors.primaryContainer, colors.surfaceContainer)))
-                .padding(horizontal = 18.dp, vertical = 20.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            OnlineProfileAvatar(user.displayName, profile.avatar, Modifier.size(96.dp), birthday = birthdayGreeting)
-            Text(
-                user.displayName,
-                Modifier.semantics { heading() },
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold,
-                textAlign = TextAlign.Center
-            )
-            Text(
-                if (user.role == UserRole.WORKSHOP.name) "Dueño del taller" else "Cliente",
-                style = MaterialTheme.typography.bodyMedium,
-                color = colors.onSurfaceVariant
-            )
-            if (birthdayGreeting) {
-                Surface(
-                    shape = MaterialTheme.shapes.medium,
-                    color = colors.secondaryContainer,
-                    contentColor = colors.onSecondaryContainer
-                ) {
-                    Text(
-                        "¡Feliz cumpleaños! Que este nuevo año te lleve a destinos increíbles. De parte de todo el equipo de EdMotor.",
-                        Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                        style = MaterialTheme.typography.bodyMedium,
-                        textAlign = TextAlign.Center
-                    )
-                }
-            }
-            OutlinedButton(onClick = onChoosePhoto, enabled = profile.data != null && !profile.saving) {
-                Icon(Icons.Outlined.PhotoCamera, contentDescription = null, modifier = Modifier.size(18.dp))
+    OnlineProfileCover(
+        displayName = user.displayName,
+        avatar = profile.avatar,
+        subtitle = if (user.role == UserRole.WORKSHOP.name) "Dueño del taller" else "Cliente",
+        birthday = birthdayGreeting,
+        avatarContentDescription = "Foto de perfil"
+    ) {
+        if (birthdayGreeting) {
+            Surface(
+                shape = MaterialTheme.shapes.medium,
+                color = colors.secondaryContainer,
+                contentColor = colors.onSecondaryContainer
+            ) {
                 Text(
-                    if (profile.data?.avatarVersion == null) "Elegir foto de perfil" else "Cambiar foto de perfil",
-                    Modifier.padding(start = 8.dp)
+                    "¡Feliz cumpleaños! Que este nuevo año te lleve a destinos increíbles. De parte de todo el equipo de EdMotor.",
+                    Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    style = MaterialTheme.typography.bodyMedium,
+                    textAlign = TextAlign.Center
                 )
             }
-            if (profile.data?.avatarVersion != null) {
-                TextButton(onClick = onRemovePhoto, enabled = !profile.saving) { Text("Quitar foto") }
-            }
+        }
+        OutlinedButton(onClick = onChoosePhoto, enabled = profile.data != null && !profile.saving) {
+            Icon(Icons.Outlined.PhotoCamera, contentDescription = null, modifier = Modifier.size(18.dp))
+            Text(
+                if (profile.data?.avatarVersion == null) "Elegir foto de perfil" else "Cambiar foto de perfil",
+                Modifier.padding(start = 8.dp)
+            )
+        }
+        if (profile.data?.avatarVersion != null) {
+            TextButton(onClick = onRemovePhoto, enabled = !profile.saving) { Text("Quitar foto") }
         }
     }
 }

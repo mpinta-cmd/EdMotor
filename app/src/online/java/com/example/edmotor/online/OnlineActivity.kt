@@ -559,6 +559,7 @@ private fun OnlineWorkspace(
                             personalProfile()
                         } else {
                             val workshopProfile by vm.workshopProfile.collectAsStateWithLifecycle()
+                            val workshopMapPreview by vm.workshopMapPreview.collectAsStateWithLifecycle()
                             OnlineProfileTabs(
                                 personalProfileRequest = personalProfileRequest,
                                 onShowWorkshop = vm::refreshWorkshopProfile,
@@ -566,8 +567,10 @@ private fun OnlineWorkspace(
                                 workshopProfile = {
                                     OnlineWorkshopProfilePane(
                                         profile = workshopProfile,
+                                        mapPreview = workshopMapPreview,
                                         isWorkshop = workshop,
                                         onRetry = vm::refreshWorkshopProfile,
+                                        onLoadMap = vm::loadWorkshopMapPreview,
                                         onSave = vm::saveWorkshopProfile
                                     )
                                 }

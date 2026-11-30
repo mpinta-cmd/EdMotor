@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from .auth import Db, User, WORKSHOP, require_owner, require_user
 from .phones import PhoneInput, normalize_phone
+from .workshop_maps import workshop_map
 
 router = APIRouter(prefix="/workshop-profile", tags=["perfil del taller"])
 Actor = Annotated[User, Depends(require_user)]
@@ -82,3 +83,34 @@ def read_workshop_avatar(db: Db, _user: Actor) -> Response:
     if photo is None:
         raise HTTPException(404, "El taller todavía no ha publicado una foto de perfil.")
     return Response(photo["avatar_data"], media_type="image/jpeg", headers={"X-Content-Type-Options": "nosniff"})
+
+
+@router.get("/map", response_class=Response)
+def read_workshop_map(db: Db, _user: Actor) -> Response:
+    address = _current_address(db)
+    if address is None:
+        raise HTTPException(404, "El taller todavía no ha publicado su dirección.")
+    png, point, address_hash = workshop_map(db, address)
+    if _current_address(db) != address:
+        raise HTTPException(409, "El taller actualizó su dirección. Vuelve a cargar su perfil.")
+    return Response(
+        png,
+        media_type="image/png",
+        headers={
+            "X-EdMotor-Map-Address": address_hash,
+            "X-EdMotor-Map-Point": f"{point[0]:.7f},{point[1]:.7f}",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+def _current_address(db: Db) -> str | None:
+    row = db.execute(
+        """
+        SELECT w.address
+        FROM workshop_profiles w JOIN users u ON u.id = w.owner_id
+        WHERE u.role = %s
+        """,
+        (WORKSHOP,),
+    ).fetchone()
+    return row["address"] if row is not None else None

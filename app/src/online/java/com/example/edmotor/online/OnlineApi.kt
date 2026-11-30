@@ -22,6 +22,7 @@ import okhttp3.Response
 import okhttp3.ResponseBody
 import okio.BufferedSink
 import retrofit2.HttpException
+import retrofit2.Response as RetrofitResponse
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 import retrofit2.http.Body
@@ -85,6 +86,10 @@ internal interface OnlineService {
     @Streaming
     @GET("workshop-profile/avatar")
     suspend fun workshopProfileAvatar(@Header("Authorization") auth: String): ResponseBody
+
+    @Streaming
+    @GET("workshop-profile/map")
+    suspend fun workshopMapPreview(@Header("Authorization") auth: String): RetrofitResponse<ResponseBody>
 
     @GET("products")
     suspend fun products(@Header("Authorization") auth: String? = null): List<OnlineProduct>

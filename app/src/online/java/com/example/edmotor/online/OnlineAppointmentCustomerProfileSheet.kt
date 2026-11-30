@@ -30,9 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.edmotor.model.AppointmentStatus
 import com.example.edmotor.ui.components.EdMotorBottomSheet
@@ -86,9 +84,10 @@ internal fun AppointmentCustomerProfileSheet(
         onDismissRequest = onClose,
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                CustomerProfileHeader(
-                    name = profile?.displayName?.takeIf(String::isNotBlank) ?: appointment.clientName,
-                    avatar = profile?.avatar
+                OnlineProfileCover(
+                    displayName = profile?.displayName?.takeIf(String::isNotBlank) ?: appointment.clientName,
+                    avatar = profile?.avatar,
+                    avatarContentDescription = "Foto de perfil".takeIf { profile?.avatar != null }
                 )
                 if (loading) {
                     LinearProgressIndicator(Modifier.fillMaxWidth().semantics { contentDescription = "Cargando perfil" })
@@ -119,37 +118,6 @@ internal fun AppointmentCustomerProfileSheet(
         confirmButton = { TextButton(onClick = onClose) { Text("Cerrar") } },
         errorMessage = launchError
     )
-}
-
-@Composable
-private fun CustomerProfileHeader(name: String, avatar: ByteArray?) {
-    val colors = MaterialTheme.colorScheme
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
-        color = colors.primaryContainer,
-        contentColor = colors.onPrimaryContainer
-    ) {
-        Row(
-            modifier = Modifier.padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            OnlineProfileAvatar(
-                displayName = name,
-                avatar = avatar,
-                modifier = Modifier.size(68.dp).then(
-                    if (avatar != null) Modifier.semantics { contentDescription = "Foto de perfil" } else Modifier
-                )
-            )
-            Text(
-                name,
-                modifier = Modifier.semantics { heading() },
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.SemiBold
-            )
-        }
-    }
 }
 
 @Composable
