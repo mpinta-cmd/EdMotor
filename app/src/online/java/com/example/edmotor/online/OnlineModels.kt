@@ -163,7 +163,9 @@ data class OnlineAppointment(
     val status: String,
     val createdAtMillis: Long,
     val updatedAtMillis: Long,
-    val finishedAtMillis: Long?
+    val finishedAtMillis: Long?,
+    val contactPhone: String? = null,
+    val alternateContactPhone: String? = null
 )
 
 data class OnlineMaintenance(
@@ -222,7 +224,9 @@ internal data class OnlineAppointmentWrite(
     val requestId: String,
     val vehicleId: Long,
     val scheduledAtMillis: Long,
-    val serviceType: String
+    val serviceType: String,
+    val contactPhone: String?,
+    val alternateContactPhone: String?
 )
 
 internal data class OnlineAppointmentChange(val version: Long, val action: String, val scheduledAtMillis: Long?)

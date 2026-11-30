@@ -15,10 +15,15 @@ import kotlin.math.roundToInt
 internal data class OnlineAccountProfile(
     val phone: String?,
     val birthDate: String?,
-    val avatarVersion: String?
+    val avatarVersion: String?,
+    val alternatePhone: String? = null
 )
 
-internal data class OnlineAccountProfileDetails(val phone: String?, val birthDate: String?)
+internal data class OnlineAccountProfileDetails(
+    val phone: String?,
+    val birthDate: String?,
+    val alternatePhone: String?
+)
 
 internal data class OnlineAccountProfileState(
     val data: OnlineAccountProfile? = null,

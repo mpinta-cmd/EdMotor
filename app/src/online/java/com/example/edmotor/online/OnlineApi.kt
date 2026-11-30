@@ -1,5 +1,6 @@
 package com.example.edmotor.online
 
+import com.google.gson.GsonBuilder
 import com.google.gson.JsonParser
 import java.io.ByteArrayOutputStream
 import java.io.EOFException
@@ -11,6 +12,7 @@ import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -37,6 +39,7 @@ import retrofit2.http.Streaming
 
 private const val CHECKOUT_PATH = "orders/checkout"
 private const val RENDER_COLD_START_TIMEOUT_SECONDS = 90L
+private val contactJson = GsonBuilder().serializeNulls().create()
 
 internal interface OnlineService {
     @POST("auth/login")
@@ -56,7 +59,7 @@ internal interface OnlineService {
 
     @PUT("profile")
     suspend fun updateAccountProfile(
-        @Header("Authorization") auth: String, @Body details: OnlineAccountProfileDetails
+        @Header("Authorization") auth: String, @Body details: RequestBody
     ): OnlineAccountProfile
 
     @Streaming
@@ -160,7 +163,7 @@ internal interface OnlineService {
     suspend fun appointments(@Header("Authorization") auth: String): List<OnlineAppointment>
 
     @POST("appointments")
-    suspend fun createAppointment(@Header("Authorization") auth: String, @Body body: OnlineAppointmentWrite): OnlineAppointment
+    suspend fun createAppointment(@Header("Authorization") auth: String, @Body body: RequestBody): OnlineAppointment
 
     @PATCH("appointments/{id}")
     suspend fun changeAppointment(
@@ -185,6 +188,10 @@ internal interface OnlineService {
         @Header("Authorization") auth: String, @Path("id") vehicleId: Long, @Body body: OnlineDirectMaintenanceWrite
     ): OnlineMaintenance
 }
+
+// A null contact deliberately clears the number or keeps it out of the booking.
+internal fun contactJsonBody(value: Any): RequestBody =
+    contactJson.toJson(value).toRequestBody("application/json".toMediaType())
 
 internal class OnlineApi private constructor(val project: String, val service: OnlineService) {
     companion object {

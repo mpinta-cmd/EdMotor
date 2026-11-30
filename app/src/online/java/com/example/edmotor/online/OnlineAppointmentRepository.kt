@@ -11,14 +11,21 @@ internal class OnlineAppointmentRepository(
 
     suspend fun list(): List<OnlineAppointment> = service.appointments(auth)
 
-    suspend fun create(vehicleId: Long, scheduledAtMillis: Long, serviceType: String): OnlineAppointment {
+    suspend fun create(
+        vehicleId: Long,
+        scheduledAtMillis: Long,
+        serviceType: String,
+        contactPhone: String?,
+        alternateContactPhone: String?
+    ): OnlineAppointment {
         val booking = Booking(vehicleId, scheduledAtMillis, serviceType)
         // A failed response can arrive after the booking was committed. Reuse the ID on retry.
         val requestId = pendingBookings.getOrPut(booking) { UUID.randomUUID().toString() }
         return try {
-            service.createAppointment(
-                auth, OnlineAppointmentWrite(requestId, vehicleId, scheduledAtMillis, serviceType)
-            ).also { pendingBookings.remove(booking) }
+            val details = OnlineAppointmentWrite(
+                requestId, vehicleId, scheduledAtMillis, serviceType, contactPhone, alternateContactPhone
+            )
+            service.createAppointment(auth, contactJsonBody(details)).also { pendingBookings.remove(booking) }
         } catch (error: HttpException) {
             if (error.code() in 400..499 && error.code() != 408) pendingBookings.remove(booking)
             throw error

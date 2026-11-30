@@ -1,9 +1,9 @@
 import os
 import secrets
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from io import BytesIO
 from pathlib import Path
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import psycopg
 import pytest
@@ -20,7 +20,8 @@ from edmotor.profiles import BOGOTA, MAX_AVATAR_BYTES
 AUTH = "/api/v1/auth"
 PROFILE = "/api/v1/profile"
 AVATAR = f"{PROFILE}/avatar"
-EMPTY_PROFILE = {"phone": None, "birthDate": None, "avatarVersion": None}
+APPOINTMENTS = "/api/v1/appointments"
+EMPTY_PROFILE = {"phone": None, "alternatePhone": None, "birthDate": None, "avatarVersion": None}
 PROFILE_MIGRATION = "012_user_profiles.sql"
 
 
@@ -89,7 +90,7 @@ def test_private_profile_metadata_for_existing_accounts(accounts):
     saved = api.put(PROFILE, headers=customer, json=payload)
     assert saved.status_code == 200
     assert saved.headers["cache-control"] == "no-store"
-    profile = {"phone": "3001234567", "birthDate": "1996-02-29", "avatarVersion": None}
+    profile = {**EMPTY_PROFILE, "phone": "3001234567", "birthDate": "1996-02-29"}
     assert saved.json() == api.get(PROFILE, headers=customer).json() == profile
 
     owner_saved = api.put(PROFILE, headers=owner, json={"phone": "+57 311 234 5678", "birthDate": None})
@@ -130,7 +131,7 @@ def test_invalid_profile_fields_leave_saved_data_unchanged(accounts):
 def test_avatar_is_private_and_photo_operations_preserve_profile_fields(accounts):
     api, owner, customer, other = accounts
     content = {"Content-Type": "image/jpeg"}
-    original = {"phone": "3125551234", "birthDate": "2000-03-26"}
+    original = {"phone": "3125551234", "alternatePhone": "3175551234", "birthDate": "2000-03-26"}
     assert api.put(PROFILE, headers=customer, json=original).status_code == 200
     with Image.new("RGB", (800, 400), "seagreen") as image, BytesIO() as source:
         metadata = Image.Exif()
@@ -164,11 +165,114 @@ def test_avatar_is_private_and_photo_operations_preserve_profile_fields(accounts
     assert api.get(AVATAR, headers=customer).content == downloaded.content
 
     revised = {"phone": "+573135551234", "birthDate": None}
-    assert api.put(PROFILE, headers=customer, json=revised).json() == {**revised, "avatarVersion": version}
+    updated = {**revised, "alternatePhone": original["alternatePhone"]}
+    assert api.put(PROFILE, headers=customer, json=revised).json() == {**updated, "avatarVersion": version}
     owner_photo = api.put(AVATAR, headers={**owner, **content}, content=jpeg)
     assert owner_photo.status_code == 200
     assert owner_photo.json()["avatarVersion"] != version
-    assert api.delete(AVATAR, headers=customer).json() == {**revised, "avatarVersion": None}
-    assert api.delete(AVATAR, headers=customer).json() == {**revised, "avatarVersion": None}
+    assert api.delete(AVATAR, headers=customer).json() == {**updated, "avatarVersion": None}
+    assert api.delete(AVATAR, headers=customer).json() == {**updated, "avatarVersion": None}
     assert api.get(AVATAR, headers=customer).status_code == 404
     assert api.get(AVATAR, headers=owner).content == downloaded.content
+
+
+def test_profile_alternate_phone_is_validated_and_old_apps_keep_it(accounts):
+    api, _, customer, other = accounts
+    primary = "3015550144"
+    alternate = "3155550198"
+    saved = api.put(PROFILE, headers=customer, json={"phone": primary, "alternatePhone": f"+57 {alternate}"})
+    assert saved.json() == {**EMPTY_PROFILE, "phone": primary, "alternatePhone": f"+57{alternate}"}
+    assert api.get(PROFILE, headers=other).json() == EMPTY_PROFILE
+
+    for payload in (
+        {"phone": primary, "alternatePhone": f"+57 {primary}"},
+        {"phone": primary, "alternatePhone": 3155550198},
+        {"phone": alternate},
+    ):
+        assert api.put(PROFILE, headers=customer, json=payload).status_code == 422
+        assert api.get(PROFILE, headers=customer).json() == saved.json()
+
+    changed = api.put(PROFILE, headers=customer, json={"phone": "3025550144", "birthDate": "1996-02-29"})
+    assert changed.json()["alternatePhone"] == f"+57{alternate}"
+    removed = api.put(PROFILE, headers=customer, json={"phone": changed.json()["phone"], "alternatePhone": None})
+    assert removed.json()["alternatePhone"] is None
+
+
+def _booking_payload(api, customer):
+    vehicle = api.post("/api/v1/vehicles", headers=customer, json={
+        "brand": "Chevrolet", "model": "Aveo", "year": 2018, "plate": "QAAV18",
+    })
+    assert vehicle.status_code == 201
+    scheduled = (datetime.now(UTC) + timedelta(days=2)).replace(hour=14, minute=0, second=0, microsecond=0)
+    return {
+        "requestId": str(uuid4()), "vehicleId": vehicle.json()["id"],
+        "serviceType": "Revisión general", "scheduledAtMillis": int(scheduled.timestamp()) * 1000,
+    }
+
+
+def test_appointment_contact_phones_are_scoped_and_survive_changes(accounts):
+    api, owner, customer, other = accounts
+    assert api.get(APPOINTMENTS).status_code == 401
+    payload = _booking_payload(api, customer)
+    main_phone = "3005550144"
+    alternate = "+16465550198"
+    duplicate = {**payload, "contactPhone": main_phone, "alternateContactPhone": f"+57{main_phone}"}
+    assert api.post(APPOINTMENTS, headers=customer, json=duplicate).status_code == 422
+    fields = {"contactPhone": "(300) 555-0144", "alternateContactPhone": "+1 646 555 0198"}
+    appointment = api.post(APPOINTMENTS, headers=customer, json={**payload, **fields})
+    assert appointment.status_code == 201
+    assert appointment.headers["cache-control"] == "no-store"
+    expected = appointment.json()
+    assert expected["contactPhone"] == main_phone
+    assert expected["alternateContactPhone"] == alternate
+    assert {"phone", "birthDate", "avatarVersion", "alternatePhone"}.isdisjoint(expected)
+    assert api.get(PROFILE, headers=customer).json() == EMPTY_PROFILE
+    assert api.get(APPOINTMENTS, headers=owner).json() == [expected]
+    assert api.get(APPOINTMENTS, headers=customer).json() == [expected]
+    assert api.get(APPOINTMENTS, headers=other).json() == []
+    assert api.get(APPOINTMENTS, headers=owner).headers["cache-control"] == "no-store"
+
+    path = f"{APPOINTMENTS}/{expected['id']}"
+    assert api.patch(path, headers=other, json={
+        "version": expected["version"], "action": "RESCHEDULE", "scheduledAtMillis": expected["scheduledAtMillis"],
+    }).status_code == 404
+    normalized = {**payload, "contactPhone": main_phone, "alternateContactPhone": alternate}
+    assert api.post(APPOINTMENTS, headers=customer, json=normalized).json() == expected
+    assert api.post(APPOINTMENTS, headers=customer, json={**normalized, "alternateContactPhone": None}).status_code == 409
+
+    confirmed = api.patch(path, headers=owner, json={"version": expected["version"], "action": "CONFIRM"}).json()
+    with open_database() as db:
+        db.execute("UPDATE appointments SET scheduled_at = now() - interval '1 minute' WHERE id = %s", (expected["id"],))
+    completed = api.patch(path, headers=owner, json={"version": confirmed["version"], "action": "FINISH"})
+    assert completed.status_code == 200
+    assert completed.json()["status"] == "COMPLETED"
+    assert completed.json()["contactPhone"] == main_phone
+    assert completed.json()["alternateContactPhone"] == alternate
+
+
+def test_legacy_appointment_gets_profile_phones_and_explicit_omission_stays_private(accounts):
+    api, owner, customer, other = accounts
+    profile = {"phone": "3005550111", "alternatePhone": "3015550112", "birthDate": "1990-05-07"}
+    for actor in (customer, other):
+        assert api.put(PROFILE, headers=actor, json=profile).status_code == 200
+
+    payload = _booking_payload(api, customer)
+    legacy = api.post(APPOINTMENTS, headers=customer, json=payload).json()
+    assert legacy["contactPhone"] == profile["phone"]
+    assert legacy["alternateContactPhone"] == profile["alternatePhone"]
+    assert api.post(APPOINTMENTS, headers=customer, json={**payload, "contactPhone": None}).status_code == 409
+    empty = api.post(APPOINTMENTS, headers=other, json={
+        **_booking_payload(api, other), "contactPhone": None, "alternateContactPhone": None,
+    }).json()
+    assert {"contactPhone": empty["contactPhone"], "alternateContactPhone": empty["alternateContactPhone"]} == {
+        "contactPhone": None, "alternateContactPhone": None,
+    }
+
+    changed = {"phone": "3025550150", "alternatePhone": None}
+    assert api.put(PROFILE, headers=customer, json=changed).status_code == 200
+    assert api.put(PROFILE, headers=other, json=changed).status_code == 200
+    listed = {entry["id"]: entry for entry in api.get(APPOINTMENTS, headers=owner).json()}
+    assert listed[legacy["id"]]["contactPhone"] == changed["phone"]
+    assert listed[legacy["id"]]["alternateContactPhone"] is None
+    assert listed[empty["id"]]["contactPhone"] is None
+    assert listed[empty["id"]]["alternateContactPhone"] is None

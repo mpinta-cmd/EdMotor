@@ -7,11 +7,13 @@ from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from PIL import Image, UnidentifiedImageError
+from psycopg.errors import CheckViolation
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
 
 from .auth import Db, User, require_user
 from .images import reencode_photo
+from .phones import DUPLICATE_PHONE_MESSAGE, PhoneInput, normalize_phone
 
 router = APIRouter(prefix="/profile", tags=["perfil"])
 Actor = Annotated[User, Depends(require_user)]
@@ -21,29 +23,24 @@ JPEG = "image/jpeg"
 MAX_AVATAR_BYTES = 1024 * 1024
 MAX_AVATAR_PIXELS = 20_000_000
 MAX_AVATAR_SIDE = 512
-PROFILE_FIELDS = 'phone, birth_date AS "birthDate", avatar_version AS "avatarVersion"'
+PROFILE_FIELDS = (
+    'phone, alternate_phone AS "alternatePhone", birth_date AS "birthDate", avatar_version AS "avatarVersion"'
+)
 
 
 class ProfileUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
 
-    phone: str | None = Field(default=None, max_length=48)
+    phone: PhoneInput | None = None
+    alternatePhone: PhoneInput | None = None
     birthDate: str | None = Field(default=None, max_length=10)
 
 
 class ProfileResponse(BaseModel):
     phone: str | None = None
+    alternatePhone: str | None = None
     birthDate: date | None = None
     avatarVersion: UUID | None = None
-
-
-def _phone(value: str | None) -> str | None:
-    if not value:
-        return None
-    compact = re.sub(r"[\s()-]", "", value)
-    if re.fullmatch(r"3[0-9]{9}|\+[1-9][0-9]{6,14}", compact) is None:
-        raise HTTPException(422, "Escribe un celular colombiano de 10 dígitos o un número internacional con +.")
-    return compact
 
 
 def _birth_date(value: str | None) -> date | None:
@@ -72,13 +69,24 @@ def read_profile(db: Db, user: Actor) -> ProfileResponse:
 
 @router.put("")
 def update_profile(body: ProfileUpdate, db: Db, user: Actor) -> ProfileResponse:
-    profile = db.execute(
-        f"""INSERT INTO user_profiles (user_id, phone, birth_date)
-            VALUES (%s, %s, %s)
-            ON CONFLICT (user_id) DO UPDATE SET phone = EXCLUDED.phone, birth_date = EXCLUDED.birth_date
-            RETURNING {PROFILE_FIELDS}""",
-        (user["id"], _phone(body.phone), _birth_date(body.birthDate)),
-    ).fetchone()
+    try:
+        profile = db.execute(
+            f"""INSERT INTO user_profiles (user_id, phone, alternate_phone, birth_date)
+                VALUES (%s, %s, %s, %s)
+                ON CONFLICT (user_id) DO UPDATE SET
+                    phone = EXCLUDED.phone,
+                    alternate_phone = CASE WHEN %s THEN EXCLUDED.alternate_phone ELSE user_profiles.alternate_phone END,
+                    birth_date = EXCLUDED.birth_date
+                RETURNING {PROFILE_FIELDS}""",
+            (
+                user["id"], normalize_phone(body.phone), normalize_phone(body.alternatePhone),
+                _birth_date(body.birthDate), "alternatePhone" in body.model_fields_set,
+            ),
+        ).fetchone()
+    except CheckViolation as error:
+        if error.diag.constraint_name != "user_profiles_distinct_phones":
+            raise
+        raise HTTPException(422, DUPLICATE_PHONE_MESSAGE) from error
     return ProfileResponse(**profile)
 
 

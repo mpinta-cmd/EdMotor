@@ -59,6 +59,8 @@ internal fun AppointmentRequestForm(
     isProcessing: Boolean,
     timeZone: TimeZone = TimeZone.getDefault(),
     onOpenGarage: (() -> Unit)? = null,
+    extraFields: (@Composable () -> Unit)? = null,
+    extraFieldsValid: Boolean = true,
     onCreateAppointment: (Vehicle, Long, String) -> Unit
 ) {
     var vehicleId by rememberSaveable { mutableStateOf<Int?>(null) }
@@ -136,8 +138,10 @@ internal fun AppointmentRequestForm(
                     color = MaterialTheme.colorScheme.error
                 )
             }
+            extraFields?.invoke()
             Button(
-                enabled = !isProcessing && selectedVehicle != null && availableService != null && selectedSlot != null,
+                enabled = !isProcessing && extraFieldsValid &&
+                    selectedVehicle != null && availableService != null && selectedSlot != null,
                 modifier = Modifier.fillMaxWidth(),
                 onClick = {
                     if (selectedVehicle != null && availableService != null && selectedSlot != null) {

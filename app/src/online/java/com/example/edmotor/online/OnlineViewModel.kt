@@ -204,9 +204,9 @@ class OnlineViewModel(private val app: Application) : AndroidViewModel(app) {
         service.accountProfile(auth)
     }
 
-    internal fun saveAccountProfile(phone: String?, birthDate: String?) =
+    internal fun saveAccountProfile(phone: String?, alternatePhone: String?, birthDate: String?) =
         runAccountProfileRequest(saving = true) { service, auth ->
-            service.updateAccountProfile(auth, OnlineAccountProfileDetails(phone, birthDate))
+            service.updateAccountProfile(auth, contactJsonBody(OnlineAccountProfileDetails(phone, birthDate, alternatePhone)))
         }
 
     internal fun uploadAccountAvatar(uri: Uri) = runAccountProfileRequest(saving = true) { service, auth ->
@@ -747,10 +747,18 @@ class OnlineViewModel(private val app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun createAppointment(vehicleId: Long, scheduledAtMillis: Long, serviceType: String) =
-        mutateSession("Solicitud de cita enviada.") { session ->
-            updateAppointment(session.appointments.create(vehicleId, scheduledAtMillis, serviceType))
-        }
+    fun createAppointment(
+        vehicleId: Long,
+        scheduledAtMillis: Long,
+        serviceType: String,
+        contactPhone: String?,
+        alternateContactPhone: String?,
+        onCreated: () -> Unit
+    ) = mutateSession("Solicitud de cita enviada.", onCreated) { session ->
+        updateAppointment(
+            session.appointments.create(vehicleId, scheduledAtMillis, serviceType, contactPhone, alternateContactPhone)
+        )
+    }
 
     fun changeAppointment(appointment: OnlineAppointment, action: String, scheduledAtMillis: Long? = null) =
         mutateSession("Cita actualizada.") { session ->

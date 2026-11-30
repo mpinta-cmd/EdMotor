@@ -46,7 +46,9 @@ async def database_unavailable(_: Request, error: OperationalError) -> JSONRespo
 async def prevent_private_api_caching(request: Request, call_next):
     response = await call_next(request)
     path = request.url.path
-    if path == "/api/v1/profile" or path.startswith(("/api/v1/auth/", "/api/v1/profile/")):
+    if path in {"/api/v1/appointments", "/api/v1/profile"} or path.startswith(
+        ("/api/v1/appointments/", "/api/v1/auth/", "/api/v1/profile/")
+    ):
         response.headers["Cache-Control"] = "no-store"
     return response
 

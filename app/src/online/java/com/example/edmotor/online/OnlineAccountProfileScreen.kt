@@ -84,8 +84,6 @@ import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 
-private val ProfilePhone = Regex("3[0-9]{9}|\\+[1-9][0-9]{6,14}")
-
 @Composable
 internal fun OnlineAccountProfileScreen(
     user: OnlineUser?,
@@ -94,7 +92,7 @@ internal fun OnlineAccountProfileScreen(
     birthdayNotificationsEnabled: Boolean,
     onSignIn: () -> Unit,
     onRegister: () -> Unit,
-    onSaveDetails: (String?, String?) -> Unit,
+    onSaveDetails: (String?, String?, String?) -> Unit,
     onChoosePhoto: () -> Unit,
     onRemovePhoto: () -> Unit,
     onNotifications: () -> Unit,
@@ -321,16 +319,25 @@ private fun AccountProfileDetails(
     details: OnlineAccountProfile,
     saving: Boolean,
     error: String?,
-    onSaveDetails: (String?, String?) -> Unit,
+    onSaveDetails: (String?, String?, String?) -> Unit,
     onEnableBirthday: (() -> Unit)?
 ) {
     var phone by rememberSaveable(userId, details.phone) { mutableStateOf(details.phone.orEmpty()) }
+    var alternatePhone by rememberSaveable(userId, details.alternatePhone) {
+        mutableStateOf(details.alternatePhone.orEmpty())
+    }
     var birthday by rememberSaveable(userId, details.birthDate) { mutableStateOf(details.birthDate) }
     var datePickerOpen by rememberSaveable(userId) { mutableStateOf(false) }
     var saveRequested by rememberSaveable(userId) { mutableStateOf(false) }
-    val phoneValue = phone.filterNot { it.isWhitespace() || it in "-()" }.takeIf(String::isNotEmpty)
-    val phoneValid = phone.isBlank() || phoneValue?.matches(ProfilePhone) == true
-    val changed = phoneValue != details.phone || birthday != details.birthDate
+    val phoneValue = normalizeContactPhone(phone)
+    val alternatePhoneValue = normalizeContactPhone(alternatePhone)
+    val phoneError = profilePhoneError(phone, phoneValue)
+    val sameNumbers = phoneValue != null && alternatePhoneValue != null &&
+        contactPhoneInInternationalFormat(phoneValue) == contactPhoneInInternationalFormat(alternatePhoneValue)
+    val alternatePhoneError = profilePhoneError(alternatePhone, alternatePhoneValue)
+        ?: "Usa un teléfono distinto del número de celular.".takeIf { sameNumbers }
+    val changed = phoneValue != details.phone || alternatePhoneValue != details.alternatePhone ||
+        birthday != details.birthDate
     val displayedDate = remember(birthday) { birthday?.let(::parseBirthDate)?.let(::formatBirthDate) }
     val colors = MaterialTheme.colorScheme
     val focusManager = LocalFocusManager.current
@@ -338,22 +345,26 @@ private fun AccountProfileDetails(
     Card(colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow)) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Datos personales", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
-            OutlinedTextField(
+            ProfilePhoneField(
+                label = "Número de celular",
                 value = phone,
                 onValueChange = {
-                    if (it.length <= 30) {
-                        phone = it
-                        saveRequested = false
-                    }
+                    phone = it
+                    saveRequested = false
                 },
-                label = { Text("Número de celular") },
-                leadingIcon = { Icon(Icons.Outlined.Phone, contentDescription = null) },
-                isError = !phoneValid,
-                supportingText = if (phoneValid) null else ({ Text("Usa 10 dígitos o un número internacional con +.") }),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                singleLine = true,
+                error = phoneError,
+                enabled = !saving
+            )
+            ProfilePhoneField(
+                label = "Teléfono alternativo",
+                value = alternatePhone,
+                onValueChange = {
+                    alternatePhone = it
+                    saveRequested = false
+                },
+                error = alternatePhoneError,
                 enabled = !saving,
-                modifier = Modifier.fillMaxWidth()
+                hint = "Opcional"
             )
             Text("Fecha de nacimiento", style = MaterialTheme.typography.labelLarge)
             OutlinedButton(
@@ -386,9 +397,9 @@ private fun AccountProfileDetails(
                 onClick = {
                     focusManager.clearFocus()
                     saveRequested = true
-                    onSaveDetails(phoneValue, birthday)
+                    onSaveDetails(phoneValue, alternatePhoneValue, birthday)
                 },
-                enabled = changed && phoneValid && !saving,
+                enabled = changed && phoneError == null && alternatePhoneError == null && !saving,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(if (saving && changed) "Guardando…" else "Guardar cambios")
@@ -413,6 +424,34 @@ private fun AccountProfileDetails(
             birthday = it
         }
     }
+}
+
+private fun profilePhoneError(value: String, normalized: String?): String? =
+    "Usa un celular colombiano de 10 dígitos o un número internacional con +."
+        .takeIf { value.isNotBlank() && normalized == null }
+
+@Composable
+private fun ProfilePhoneField(
+    label: String,
+    value: String,
+    onValueChange: (String) -> Unit,
+    error: String?,
+    enabled: Boolean,
+    hint: String? = null
+) {
+    val supportingText = error ?: hint
+    OutlinedTextField(
+        value = value,
+        onValueChange = { if (it.length <= 30) onValueChange(it) },
+        label = { Text(label) },
+        leadingIcon = { Icon(Icons.Outlined.Phone, contentDescription = null) },
+        isError = error != null,
+        supportingText = if (supportingText == null) null else ({ Text(supportingText) }),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+        singleLine = true,
+        enabled = enabled,
+        modifier = Modifier.fillMaxWidth()
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

@@ -17,6 +17,7 @@ from .auth import require_owner, require_user
 from .commerce import lock_order_products
 from .db import get_db
 from .notifications import notify_workshop, publish_notification
+from .phones import PhoneInput, ensure_distinct_phones, normalize_phone
 
 router = APIRouter(tags=["workshop"])
 
@@ -92,6 +93,8 @@ class AppointmentRequest(WorkshopRequest):
     vehicleId: Annotated[int, Field(strict=True, ge=1, le=MAX_ID)]
     scheduledAtMillis: TimestampMillis
     serviceType: LabelText
+    contactPhone: PhoneInput | None = None
+    alternateContactPhone: PhoneInput | None = None
 
 
 class AppointmentChange(WorkshopRequest):
@@ -106,6 +109,8 @@ class AppointmentDto(BaseModel):
     vehicleId: int
     clientId: int
     clientName: str
+    contactPhone: str | None
+    alternateContactPhone: str | None
     vehicleBrand: str
     vehicleModel: str
     vehicleYear: int
@@ -171,13 +176,16 @@ class MaintenanceDto(BaseModel):
 APPOINTMENT_FIELDS = """
     a.id, a.version, a.client_id, a.vehicle_id, a.service_type, a.scheduled_at, a.status,
     a.created_at, a.updated_at, a.finished_at, u.display_name AS client_name,
-    v.brand, v.model, v.year, v.plate
+    v.brand, v.model, v.year, v.plate,
+    CASE WHEN a.contacts_configured THEN a.contact_phone ELSE p.phone END AS contact_phone,
+    CASE WHEN a.contacts_configured THEN a.alternate_contact_phone ELSE p.alternate_phone END AS alternate_contact_phone
 """
 APPOINTMENT_SELECT = f"""
     SELECT {APPOINTMENT_FIELDS}
     FROM appointments a
     JOIN vehicles v ON v.id = a.vehicle_id
     JOIN users u ON u.id = a.client_id
+    LEFT JOIN user_profiles p ON p.user_id = a.client_id
 """
 MAINTENANCE_FIELDS = """
     id, appointment_id, vehicle_id, service_type, summary, mileage_km,
@@ -215,6 +223,7 @@ def _appointment_dto(row: dict) -> AppointmentDto:
     return AppointmentDto(
         id=row["id"], version=row["version"], vehicleId=row["vehicle_id"],
         clientId=row["client_id"], clientName=row["client_name"],
+        contactPhone=row["contact_phone"], alternateContactPhone=row["alternate_contact_phone"],
         vehicleBrand=row["brand"], vehicleModel=row["model"], vehicleYear=row["year"],
         vehiclePlate=row["plate"], serviceType=row["service_type"], status=row["status"],
         scheduledAtMillis=_millis(row["scheduled_at"]), createdAtMillis=_millis(row["created_at"]),
@@ -273,9 +282,13 @@ def _check_version(appointment: dict, version: int) -> None:
         raise HTTPException(409, "La cita cambió. Actualiza la agenda y vuelve a intentarlo.")
 
 
-def _request_digests(client_id: int, body: AppointmentRequest) -> tuple[bytes, bytes]:
+def _request_digests(
+    client_id: int, body: AppointmentRequest, contacts: tuple[str | None, str | None] | None,
+) -> tuple[bytes, bytes]:
     key = hashlib.sha256(f"edmotor:appointment:v1:{client_id}:".encode() + body.requestId.bytes).digest()
     fields = f"{body.vehicleId}:{body.scheduledAtMillis}:{body.serviceType}".encode()
+    if contacts is not None:
+        fields += b":contacts:" + json.dumps(contacts, separators=(",", ":")).encode()
     return key, hashlib.sha256(body.requestId.bytes + fields).digest()
 
 
@@ -287,6 +300,7 @@ def _previous_appointment(db: Connection, request_key: bytes, payload_hash: byte
         LEFT JOIN appointments a ON a.id = r.appointment_id
         LEFT JOIN vehicles v ON v.id = a.vehicle_id
         LEFT JOIN users u ON u.id = a.client_id
+        LEFT JOIN user_profiles p ON p.user_id = a.client_id
         WHERE r.request_key = %s
         """,
         (request_key,),
@@ -367,7 +381,11 @@ def list_appointments(db: Database, user: Actor) -> list[AppointmentDto]:
 @router.post("/appointments", status_code=201)
 def create_appointment(body: AppointmentRequest, db: Database, user: Actor) -> AppointmentDto:
     _require_client(user)
-    request_key, payload_hash = _request_digests(user["id"], body)
+    phone = normalize_phone(body.contactPhone)
+    alternate = normalize_phone(body.alternateContactPhone)
+    ensure_distinct_phones(phone, alternate)
+    contacts_configured = bool({"contactPhone", "alternateContactPhone"} & body.model_fields_set)
+    request_key, payload_hash = _request_digests(user["id"], body, (phone, alternate) if contacts_configured else None)
     with db.transaction():
         claimed = db.execute(
             """
@@ -392,12 +410,15 @@ def create_appointment(body: AppointmentRequest, db: Database, user: Actor) -> A
             raise HTTPException(404, "Selecciona un vehículo registrado en tu garaje.")
         appointment = db.execute(
             """
-            INSERT INTO appointments(vehicle_id, client_id, service_type, scheduled_at, created_at, updated_at)
-            VALUES (%s, %s, %s, %s, %s, %s)
+            INSERT INTO appointments(
+                vehicle_id, client_id, service_type, scheduled_at, created_at, updated_at,
+                contacts_configured, contact_phone, alternate_contact_phone
+            )
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
             ON CONFLICT (client_id) WHERE status IN ('PENDING', 'CONFIRMED') DO NOTHING
             RETURNING id
             """,
-            (body.vehicleId, user["id"], body.serviceType, scheduled_at, now, now),
+            (body.vehicleId, user["id"], body.serviceType, scheduled_at, now, now, contacts_configured, phone, alternate),
         ).fetchone()
         if appointment is None:
             raise HTTPException(409, "Ya tienes una cita activa. Gestiona esa cita antes de solicitar otra.")

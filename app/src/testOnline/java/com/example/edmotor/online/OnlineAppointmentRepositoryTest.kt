@@ -49,12 +49,14 @@ class OnlineAppointmentRepositoryTest {
             val workshop = OnlineAppointmentRepository(api.service, WORKSHOP)
 
             runBlocking {
-                val failure = runCatching { client.create(7, SCHEDULED, "Revisión") }.exceptionOrNull() as? HttpException
+                val failure = runCatching {
+                    client.create(7, SCHEDULED, "Revisión", PHONE, ALTERNATE_PHONE)
+                }.exceptionOrNull() as? HttpException
                 failure?.response()?.errorBody()?.close()
                 assertEquals(503, failure?.code())
                 assertEquals(1, requests.size)
 
-                val created = client.create(7, SCHEDULED, "Revisión")
+                val created = client.create(7, SCHEDULED, "Revisión", PHONE, ALTERNATE_PHONE)
                 assertEquals(42L, created.id)
                 assertEquals(1L, created.version)
                 assertEquals(listOf(created), client.list())
@@ -81,7 +83,10 @@ class OnlineAppointmentRepositoryTest {
             val requestId = UUID.fromString(booking.get("requestId").asString)
             assertEquals(
                 JsonParser.parseString(
-                    """{"requestId":"$requestId","vehicleId":7,"scheduledAtMillis":$SCHEDULED,"serviceType":"Revisión"}"""
+                    """
+                        {"requestId":"$requestId","vehicleId":7,"scheduledAtMillis":$SCHEDULED,
+                        "serviceType":"Revisión","contactPhone":"$PHONE","alternateContactPhone":"$ALTERNATE_PHONE"}
+                    """.trimIndent()
                 ),
                 booking
             )
@@ -127,6 +132,8 @@ class OnlineAppointmentRepositoryTest {
         const val APPOINTMENTS = "/api/v1/appointments"
         const val CLIENT = "Bearer cliente-de-prueba"
         const val WORKSHOP = "Bearer taller-de-prueba"
+        const val PHONE = "3105550143"
+        const val ALTERNATE_PHONE = "+12025550136"
         const val SCHEDULED = 1795795200000L
         const val RESCHEDULED = 1795881600000L
     }

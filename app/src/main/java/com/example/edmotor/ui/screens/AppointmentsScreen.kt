@@ -25,6 +25,7 @@ import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.DirectionsCar
 import androidx.compose.material.icons.outlined.EventAvailable
+import androidx.compose.material.icons.outlined.Phone
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
@@ -98,6 +99,9 @@ fun AppointmentsScreen(
     timeZone: TimeZone = TimeZone.getDefault(),
     onOpenGarage: (() -> Unit)? = null,
     handleSystemBack: Boolean = true,
+    bookingContactFields: (@Composable () -> Unit)? = null,
+    bookingContactValid: Boolean = true,
+    onOpenCustomerContact: ((Appointment) -> Unit)? = null,
     onCalendarDayHandled: () -> Unit = {}
 ) {
     var selectedSection by rememberSaveable(isWorkshop) { mutableStateOf(AppointmentSection.REQUESTS) }
@@ -209,6 +213,7 @@ fun AppointmentsScreen(
             onCancel = { pendingCancel = appointment },
             onFinish = { pendingFinish = appointment },
             onRegisterMaintenance = { onRegisterMaintenance(appointment) },
+            onOpenCustomerContact = onOpenCustomerContact?.let { openContact -> { openContact(appointment) } },
             onViewMaintenance = onViewMaintenance
         )
     }
@@ -357,6 +362,8 @@ fun AppointmentsScreen(
                                 isProcessing = isProcessing,
                                 timeZone = timeZone,
                                 onOpenGarage = onOpenGarage,
+                                extraFields = bookingContactFields,
+                                extraFieldsValid = bookingContactValid,
                                 onCreateAppointment = onCreateAppointment
                             )
                         }
@@ -639,6 +646,7 @@ private fun AppointmentCard(
     onCancel: () -> Unit,
     onFinish: () -> Unit,
     onRegisterMaintenance: () -> Unit,
+    onOpenCustomerContact: (() -> Unit)?,
     onViewMaintenance: ((Int) -> Unit)?
 ) {
     val colors = MaterialTheme.colorScheme
@@ -705,6 +713,13 @@ private fun AppointmentCard(
                     style = MaterialTheme.typography.bodyMedium,
                     color = colors.onSurfaceVariant
                 )
+            }
+
+            if (isWorkshop && onOpenCustomerContact != null) {
+                TextButton(onClick = onOpenCustomerContact) {
+                    Icon(Icons.Outlined.Phone, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Text("Contacto del cliente", modifier = Modifier.padding(start = 7.dp))
+                }
             }
 
             if (appointment.canBeChanged()) {
