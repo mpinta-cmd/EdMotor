@@ -758,7 +758,9 @@ private fun OnlineWorkspace(
                                 onOpenProduct = { productId ->
                                     detailProductId = productId
                                     openRoute(Routes.PRODUCT_DETAIL)
-                                }
+                                },
+                                onOpenOrders = { openRoute(Routes.ORDER_MANAGEMENT) },
+                                onOpenAppointments = { selectTab(Routes.APPOINTMENTS) }
                             )
                         }
                         if (activeRoute == Routes.HOME && client && sessionResolved && !showNotificationSettings &&

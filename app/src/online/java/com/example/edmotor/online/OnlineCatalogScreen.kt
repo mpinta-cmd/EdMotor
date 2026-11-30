@@ -157,7 +157,9 @@ internal fun OnlineCatalogScreen(
     barsProgress: State<Float>,
     bottomBarHeight: IntState,
     onReviewOrder: () -> Unit,
-    onOpenProduct: (Long) -> Unit
+    onOpenProduct: (Long) -> Unit,
+    onOpenOrders: () -> Unit = {},
+    onOpenAppointments: () -> Unit = {}
 ) {
     val workshop = state.user?.role == UserRole.WORKSHOP.name
     val cart = state.cart
@@ -400,6 +402,20 @@ internal fun OnlineCatalogScreen(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            if (workshop && !hasFilters) {
+                item(key = "owner-day-summary", span = { GridItemSpan(maxLineSpan) }) {
+                    OnlineOwnerDaySummaryCard(
+                        summary = ownerDaySummary(
+                            orders = state.orders,
+                            appointments = state.appointments,
+                            zone = onlineWorkshopTimeZone,
+                            nowMillis = System.currentTimeMillis()
+                        ),
+                        onOpenOrders = onOpenOrders,
+                        onOpenAppointments = onOpenAppointments
+                    )
+                }
+            }
             if (!hasFilters && workshop && !shortLandscape) {
                 item(key = "catalog-cover", span = { GridItemSpan(maxLineSpan) }) {
                     CatalogCover(isWorkshop = true) {

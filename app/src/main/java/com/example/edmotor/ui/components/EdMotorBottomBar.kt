@@ -69,7 +69,14 @@ private val tabs = listOf(
     EdMotorTab(Routes.PROFILE, "Mi Garaje", Icons.Outlined.DirectionsCar),
     EdMotorTab(Routes.APPOINTMENTS, "Citas", Icons.Outlined.CalendarMonth)
 )
-private val ownerTabs = tabs + EdMotorTab(Routes.STATISTICS, "Estadísticas", Icons.Outlined.BarChart)
+// El dueño no tiene garaje: su pestaña de gestión se llama Taller.
+private val ownerTabs = listOf(
+    EdMotorTab(Routes.HOME, "Inicio", Icons.Outlined.Home),
+    EdMotorTab(Routes.DASHBOARD, "Testigos", Icons.Outlined.Speed),
+    EdMotorTab(Routes.PROFILE, "Taller", Icons.Outlined.DirectionsCar),
+    EdMotorTab(Routes.APPOINTMENTS, "Citas", Icons.Outlined.CalendarMonth),
+    EdMotorTab(Routes.STATISTICS, "Estadísticas", Icons.Outlined.BarChart)
+)
 
 private val iconSize = 22.dp
 private val tabHorizontalPadding = 3.dp

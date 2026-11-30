@@ -399,6 +399,17 @@ internal fun OnlineOrdersScreen(
     }
 }
 
+/** Texto del impacto de rechazar o cancelar: qué unidades vuelven al inventario. */
+internal fun rejectionImpact(order: OnlineOrder): String =
+    if (!order.paysOnPickup) {
+        "El inventario no se había descontado, así que no hay unidades que devolver."
+    } else {
+        order.items.joinToString("\n") { item ->
+            val units = if (item.quantity == 1) "1 unidad" else "${item.quantity} unidades"
+            "Se devolverán $units de ${item.productName} al inventario."
+        }
+    }
+
 @Composable
 private fun OnlineOrderCard(
     order: OnlineOrder,
@@ -504,10 +515,10 @@ private fun OnlineOrderCard(
                     Button(onClick = onAccept, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
                         Icon(Icons.Outlined.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(5.dp))
-                        Text(if (pickup) "Marcar listo para recoger" else "Aceptar pedido")
+                        Text(if (pickup) "Siguiente paso: listo para recoger" else "Aceptar pedido")
                     }
                     TextButton(
-                        onClick = { if (pickup) confirmingCancellation = true else onReject() },
+                        onClick = { confirmingCancellation = true },
                         enabled = !busy,
                         modifier = Modifier.align(Alignment.CenterHorizontally)
                     ) {
@@ -519,7 +530,7 @@ private fun OnlineOrderCard(
             }
             if (workshop && pickup && order.status == OrderStatus.CONFIRMED) {
                 Button(onClick = onComplete, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-                    Text("Registrar pago y entrega")
+                    Text("Siguiente paso: registrar pago y entrega")
                 }
             }
             if (!workshop && pickup && order.status == OrderStatus.PENDING) {
@@ -538,8 +549,8 @@ private fun OnlineOrderCard(
     if (confirmingCancellation && order.status == OrderStatus.PENDING) {
         EdMotorBottomSheet(
             onDismissRequest = { confirmingCancellation = false },
-            title = { Text("Cancelar compra") },
-            text = { Text("Las unidades reservadas volverán al inventario.") },
+            title = { Text(if (pickup) "Cancelar compra #${order.id}" else "Rechazar pedido #${order.id}") },
+            text = { Text(rejectionImpact(order)) },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -547,7 +558,7 @@ private fun OnlineOrderCard(
                         onReject()
                     },
                     enabled = !busy
-                ) { Text("Confirmar cancelación") }
+                ) { Text(if (pickup) "Confirmar cancelación" else "Confirmar rechazo") }
             },
             dismissButton = { TextButton(onClick = { confirmingCancellation = false }) { Text("Volver") } }
         )
