@@ -105,21 +105,16 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.math.RoundingMode
 import java.text.Collator
-import java.text.Normalizer
 import java.text.NumberFormat
 import java.util.Locale
 
 private val localeColombia = Locale("es", "CO")
-private val accentMarks = Regex("\\p{M}+")
 
 internal val OnlineProduct.currentPriceCop: Long
     get() = promotionPriceCop?.takeIf { it in 1 until priceCop } ?: priceCop
 
 internal fun onlinePrice(price: Number): String =
     "\$" + NumberFormat.getIntegerInstance(localeColombia).format(price)
-
-private fun searchTerm(value: String): String =
-    Normalizer.normalize(value.lowercase(Locale.ROOT), Normalizer.Form.NFD).replace(accentMarks, "")
 
 @Composable
 internal fun OnlineCatalogScreen(
@@ -140,31 +135,49 @@ internal fun OnlineCatalogScreen(
     val gridState = rememberLazyGridState()
     val scope = rememberCoroutineScope()
     var selectedCategory by rememberSaveable { mutableStateOf<String?>(null) }
-    var appliedQuery by rememberSaveable { mutableStateOf(query) }
-    var appliedCategory by rememberSaveable { mutableStateOf(selectedCategory) }
+    var selectedVehicleBrand by rememberSaveable { mutableStateOf<String?>(null) }
+    var selectedVehicleModel by rememberSaveable { mutableStateOf<String?>(null) }
+    var selectedYear by rememberSaveable { mutableStateOf<Int?>(null) }
+    var availableOnly by rememberSaveable { mutableStateOf(false) }
+    val selectedVehicle = selectedVehicleBrand?.let { brand ->
+        selectedVehicleModel?.let { model -> CatalogVehicle(brand, model) }
+    }
+    val filters = arrayListOf(
+        query, selectedCategory.orEmpty(), selectedVehicleBrand.orEmpty(), selectedVehicleModel.orEmpty(),
+        selectedYear?.toString().orEmpty(), availableOnly.toString()
+    )
+    var appliedFilters by rememberSaveable { mutableStateOf(filters) }
     var showingEditor by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<OnlineProduct?>(null) }
     var stockAdjustmentId by rememberSaveable { mutableStateOf<Long?>(null) }
     var increasingStock by rememberSaveable { mutableStateOf(true) }
-    val hasFilters = query.isNotEmpty() || selectedCategory != null
+    val hasFilters = query.isNotEmpty() || selectedCategory != null || selectedVehicle != null ||
+        selectedYear != null || availableOnly
     val categories = remember(state.products) {
         (categoryList + state.products.map { Category(emoji = "", nombre = it.category) })
             .distinctBy { catalogCategoryFilterKey(it.nombre) }
     }
-    val products = remember(query, selectedCategory, state.products, state.favoriteProductIds) {
-        val term = searchTerm(query)
+    val indexedProducts = remember(state.products) { indexCatalogProducts(state.products) }
+    val vehicles = remember(indexedProducts) {
+        indexedProducts.flatMap { it.vehicles }.distinct()
+            .sortedWith(compareBy<CatalogVehicle> { it.brand }.thenBy { it.model })
+    }
+    val years = remember(indexedProducts, selectedVehicle) {
+        indexedProducts.flatMap { it.yearsFor(selectedVehicle) }.distinct().sortedDescending()
+    }
+    val products = remember(filters, indexedProducts, state.favoriteProductIds) {
+        val terms = catalogSearchTerms(query)
         val alphabet = Collator.getInstance(localeColombia).apply { strength = Collator.PRIMARY }
-        state.products.filter { product ->
+        indexedProducts.filter { entry ->
+            val product = entry.product
             val matchesCategory = when (selectedCategory) {
                 null -> true
                 FAVORITES_FILTER_KEY -> product.id in state.favoriteProductIds
                 else -> catalogCategoryFilterKey(product.category) == selectedCategory
             }
-            val matchesQuery = term.isEmpty() ||
-                searchTerm("${product.name} ${product.category} ${product.description}").contains(term) ||
-                (product.currentPriceCop < product.priceCop && "oferta".contains(term))
-            matchesCategory && matchesQuery
-        }.sortedWith(
+            matchesCategory && entry.matchesWords(terms) && entry.matchesVehicle(selectedVehicle, selectedYear) &&
+                (!availableOnly || (product.id > 0 && product.stock > 0))
+        }.map { it.product }.sortedWith(
             compareByDescending<OnlineProduct> { it.currentPriceCop < it.priceCop }
                 .thenComparator { first, second -> alphabet.compare(first.name, second.name) }
                 .thenBy { it.id }
@@ -174,16 +187,15 @@ internal fun OnlineCatalogScreen(
     val catalogTitle = when {
         selectedCategory == FAVORITES_FILTER_KEY -> "Favoritos"
         selectedCategoryName != null -> selectedCategoryName
-        query.isNotEmpty() -> "Resultados"
+        hasFilters -> "Resultados"
         workshop -> "Inventario de repuestos"
         else -> "Catálogo de repuestos"
     }
 
-    LaunchedEffect(query, selectedCategory) {
-        if (query != appliedQuery || selectedCategory != appliedCategory) {
+    LaunchedEffect(filters) {
+        if (filters != appliedFilters) {
             gridState.scrollToItem(0)
-            appliedQuery = query
-            appliedCategory = selectedCategory
+            appliedFilters = filters
         }
     }
 
@@ -193,6 +205,24 @@ internal fun OnlineCatalogScreen(
                 OnlineVoiceSearchField(voiceSearch)
             }
             OnlineCatalogCategoryFilters(categories, selectedCategory) { selectedCategory = it }
+            if (!workshop) {
+                OnlineCatalogRefinementFilters(
+                    vehicles = vehicles,
+                    years = years,
+                    selectedVehicle = selectedVehicle,
+                    selectedYear = selectedYear,
+                    availableOnly = availableOnly,
+                    onSelectVehicle = { vehicle ->
+                        selectedVehicleBrand = vehicle?.brand
+                        selectedVehicleModel = vehicle?.model
+                        if (selectedYear != null && indexedProducts.none { it.matchesVehicle(vehicle, selectedYear) }) {
+                            selectedYear = null
+                        }
+                    },
+                    onSelectYear = { selectedYear = it },
+                    onAvailableOnlyChange = { availableOnly = it }
+                )
+            }
         }
         LazyVerticalGrid(
             columns = GridCells.Adaptive(if (LocalDensity.current.fontScale > 1.4f) 230.dp else 155.dp),
@@ -235,14 +265,23 @@ internal fun OnlineCatalogScreen(
             if (products.isEmpty() && (state.products.isNotEmpty() || state.syncStatus(OnlineResource.CATALOG).loaded)) {
                 item(key = "catalog-empty", span = { GridItemSpan(maxLineSpan) }) {
                     val message = when {
-                        selectedCategory == FAVORITES_FILTER_KEY -> "Aún no tienes favoritos."
+                        availableOnly && state.hasReferenceCatalog -> "Conéctate para verificar las existencias del taller."
+                        selectedCategory == FAVORITES_FILTER_KEY && state.favoriteProductIds.isEmpty() ->
+                            "Aún no tienes favoritos."
                         hasFilters -> "No encontramos repuestos con esos filtros."
                         else -> "Todavía no hay repuestos en el catálogo."
                     }
                     Column {
                         OnlineListNote(message)
                         if (hasFilters) {
-                            TextButton(onClick = { voiceSearch.query = ""; selectedCategory = null }) {
+                            TextButton(onClick = {
+                                voiceSearch.query = ""
+                                selectedCategory = null
+                                selectedVehicleBrand = null
+                                selectedVehicleModel = null
+                                selectedYear = null
+                                availableOnly = false
+                            }) {
                                 Text("Ver todos los repuestos")
                             }
                         }
