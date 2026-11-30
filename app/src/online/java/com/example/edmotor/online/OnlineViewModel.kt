@@ -49,6 +49,9 @@ class OnlineViewModel(private val app: Application) : AndroidViewModel(app) {
     private var accountProfileJob: Job? = null
     private val _accountProfile = MutableStateFlow(OnlineAccountProfileState())
     internal val accountProfile = _accountProfile.asStateFlow()
+    private var workshopProfileJob: Job? = null
+    private val _workshopProfile = MutableStateFlow(OnlineWorkshopProfileState())
+    internal val workshopProfile = _workshopProfile.asStateFlow()
     private val imageMemory = object : LruCache<String, ByteArray>(16 * 1024 * 1024) {
         override fun sizeOf(key: String, value: ByteArray): Int = value.size
     }
@@ -216,6 +219,60 @@ class OnlineViewModel(private val app: Application) : AndroidViewModel(app) {
 
     internal fun removeAccountAvatar() = runAccountProfileRequest(saving = true) { service, auth ->
         service.removeAccountAvatar(auth)
+    }
+
+    internal fun refreshWorkshopProfile() = runWorkshopProfileRequest(saving = false) { service, auth ->
+        service.workshopProfile(auth)
+    }
+
+    internal fun saveWorkshopProfile(phone: String?, about: String?, address: String?, showAvatar: Boolean) =
+        runWorkshopProfileRequest(saving = true) { service, auth ->
+            service.updateWorkshopProfile(auth, OnlineWorkshopProfileDetails(phone, about, address, showAvatar))
+        }
+
+    private fun runWorkshopProfileRequest(
+        saving: Boolean,
+        request: suspend (OnlineService, String) -> OnlineWorkshopProfile
+    ) {
+        val service = api?.service ?: return
+        val session = liveSession ?: return
+        if (saving && session.user.role != UserRole.WORKSHOP.name) return
+        if (workshopProfileJob?.isActive == true) return
+        val previous = _workshopProfile.value
+        _workshopProfile.value = previous.copy(loading = !saving, saving = saving, error = null)
+        workshopProfileJob = viewModelScope.launch {
+            try {
+                val data = request(service, session.auth)
+                if (liveSession !== session) return@launch
+                val version = data.avatarVersion
+                val retainedAvatar = previous.avatar.takeIf { version != null && version == previous.data?.avatarVersion }
+                _workshopProfile.update { it.copy(data = data, avatar = retainedAvatar) }
+                val avatar = retainedAvatar ?: version?.let {
+                    val photo = capture {
+                        withContext(Dispatchers.IO) {
+                            service.workshopProfileAvatar(session.auth).use { it.byteStream().readWithin(MAX_ACCOUNT_AVATAR_BYTES) }
+                        }
+                    }
+                    val failure = photo.exceptionOrNull()
+                    if (failure != null && unauthorized(failure)) throw failure
+                    closeErrorResponse(failure)
+                    photo.getOrNull()
+                }
+                if (liveSession === session) _workshopProfile.value = OnlineWorkshopProfileState(data, avatar)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                if (liveSession === session) {
+                    if (unauthorized(error)) {
+                        _workshopProfile.value = OnlineWorkshopProfileState()
+                        requestExpiration(session)
+                    } else {
+                        _workshopProfile.update { it.copy(loading = false, saving = false, error = onlineError(error)) }
+                    }
+                }
+                closeErrorResponse(error)
+            }
+        }
     }
 
     internal fun updateBirthdaySchedule() {
@@ -958,7 +1015,9 @@ class OnlineViewModel(private val app: Application) : AndroidViewModel(app) {
         notificationJob?.cancel()
         statisticsJob?.cancel()
         accountProfileJob?.cancel()
+        workshopProfileJob?.cancel()
         _accountProfile.value = OnlineAccountProfileState()
+        _workshopProfile.value = OnlineWorkshopProfileState()
         _statisticsState.value = OnlineStatisticsState()
         api?.project?.let { OnlineBusinessNotifications.deactivate(app, it) }
         GpsMileageTracker.stop(app)

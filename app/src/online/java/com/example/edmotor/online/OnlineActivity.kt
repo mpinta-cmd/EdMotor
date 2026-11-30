@@ -179,6 +179,7 @@ private fun OnlineWorkspace(
     var calendarDay by rememberSaveable { mutableStateOf<Long?>(null) }
     var requestedOrderId by rememberSaveable(user?.id) { mutableStateOf<Long?>(null) }
     var requestedAppointmentId by rememberSaveable(user?.id) { mutableStateOf<Long?>(null) }
+    var personalProfileRequest by rememberSaveable { mutableIntStateOf(0) }
     var notificationSettings by rememberSaveable(user?.id) { mutableStateOf(false) }
     var notificationOfferClosed by rememberSaveable(user?.id) { mutableStateOf(false) }
     var accessEntry by rememberSaveable { mutableStateOf<AccessEntry?>(null) }
@@ -310,6 +311,7 @@ private fun OnlineWorkspace(
         if (!sessionResolved) return@LaunchedEffect
         if (vm.matchesBirthdayLink(request)) {
             notificationSettings = false
+            personalProfileRequest++
             selectTab(Routes.ACCOUNT_PROFILE)
         }
         onBirthdayRequestHandled()
@@ -448,7 +450,10 @@ private fun OnlineWorkspace(
                     }
                     if (activeRoute != Routes.ACCOUNT_PROFILE) {
                         IconButton(
-                            onClick = { openRoute(Routes.ACCOUNT_PROFILE) },
+                            onClick = {
+                                personalProfileRequest++
+                                openRoute(Routes.ACCOUNT_PROFILE)
+                            },
                             modifier = Modifier.semantics { contentDescription = "Tu perfil" }
                         ) {
                             if (user == null) {
@@ -522,31 +527,53 @@ private fun OnlineWorkspace(
                                 DashboardEvidenceVehicle(vehicle.id.toString(), label)
                             }
                     )
-                    Routes.ACCOUNT_PROFILE -> OnlineAccountProfileScreen(
-                        user = user,
-                        profile = accountProfile,
-                        birthdayGreeting = OnlineBirthdayNotifications.celebrationYear(accountProfile.data?.birthDate) != null,
-                        birthdayNotificationsEnabled = birthdayNotificationsEnabled,
-                        onSignIn = { openAccess(AccessEntry.PROFILE) },
-                        onRegister = { openAccess(AccessEntry.PROFILE_REGISTER) },
-                        onSaveDetails = vm::saveAccountProfile,
-                        onChoosePhoto = {
-                            if (user != null) {
-                                photoPickerUserId = user.id
-                                photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                            }
-                        },
-                        onRemovePhoto = vm::removeAccountAvatar,
-                        onNotifications = { notificationSettings = true },
-                        onInventoryProtection = inventoryAccess?.let { { it.openSettings() } },
-                        onSignOut = if (state.busy) null else {
-                            { selectTab(Routes.HOME); vm.logout() }
-                        },
-                        onRetry = vm::refreshAccountProfile,
-                        onGarage = { selectTab(Routes.PROFILE) },
-                        onOrders = if (client) ({ openRoute(Routes.ORDER_MANAGEMENT) }) else null,
-                        onRefresh = if (client && !state.busy) ({ vm.refresh(); vm.refreshAccountProfile() }) else null
-                    )
+                    Routes.ACCOUNT_PROFILE -> {
+                        val personalProfile: @Composable () -> Unit = {
+                            OnlineAccountProfileScreen(
+                                user = user,
+                                profile = accountProfile,
+                                birthdayGreeting = OnlineBirthdayNotifications.celebrationYear(accountProfile.data?.birthDate) != null,
+                                birthdayNotificationsEnabled = birthdayNotificationsEnabled,
+                                onSignIn = { openAccess(AccessEntry.PROFILE) },
+                                onRegister = { openAccess(AccessEntry.PROFILE_REGISTER) },
+                                onSaveDetails = vm::saveAccountProfile,
+                                onChoosePhoto = {
+                                    if (user != null) {
+                                        photoPickerUserId = user.id
+                                        photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                    }
+                                },
+                                onRemovePhoto = vm::removeAccountAvatar,
+                                onNotifications = { notificationSettings = true },
+                                onInventoryProtection = inventoryAccess?.let { { it.openSettings() } },
+                                onSignOut = if (state.busy) null else {
+                                    { selectTab(Routes.HOME); vm.logout() }
+                                },
+                                onRetry = vm::refreshAccountProfile,
+                                onGarage = { selectTab(Routes.PROFILE) },
+                                onOrders = if (client) ({ openRoute(Routes.ORDER_MANAGEMENT) }) else null,
+                                onRefresh = if (client && !state.busy) ({ vm.refresh(); vm.refreshAccountProfile() }) else null
+                            )
+                        }
+                        if (user == null) {
+                            personalProfile()
+                        } else {
+                            val workshopProfile by vm.workshopProfile.collectAsStateWithLifecycle()
+                            OnlineProfileTabs(
+                                personalProfileRequest = personalProfileRequest,
+                                onShowWorkshop = vm::refreshWorkshopProfile,
+                                personalProfile = personalProfile,
+                                workshopProfile = {
+                                    OnlineWorkshopProfilePane(
+                                        profile = workshopProfile,
+                                        isWorkshop = workshop,
+                                        onRetry = vm::refreshWorkshopProfile,
+                                        onSave = vm::saveWorkshopProfile
+                                    )
+                                }
+                            )
+                        }
+                    }
                     Routes.PROFILE -> if (user == null) GuestGarageScreen(
                         onCreateAccount = { openAccess(AccessEntry.GARAGE) },
                         onBrowseCatalog = { selectTab(Routes.HOME) }

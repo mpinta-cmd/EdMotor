@@ -74,6 +74,18 @@ internal interface OnlineService {
     @DELETE("profile/avatar")
     suspend fun removeAccountAvatar(@Header("Authorization") auth: String): OnlineAccountProfile
 
+    @GET("workshop-profile")
+    suspend fun workshopProfile(@Header("Authorization") auth: String): OnlineWorkshopProfile
+
+    @PUT("workshop-profile")
+    suspend fun updateWorkshopProfile(
+        @Header("Authorization") auth: String, @Body details: OnlineWorkshopProfileDetails
+    ): OnlineWorkshopProfile
+
+    @Streaming
+    @GET("workshop-profile/avatar")
+    suspend fun workshopProfileAvatar(@Header("Authorization") auth: String): ResponseBody
+
     @GET("products")
     suspend fun products(@Header("Authorization") auth: String? = null): List<OnlineProduct>
 

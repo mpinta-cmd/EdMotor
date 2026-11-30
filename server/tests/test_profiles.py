@@ -21,6 +21,8 @@ AUTH = "/api/v1/auth"
 PROFILE = "/api/v1/profile"
 AVATAR = f"{PROFILE}/avatar"
 APPOINTMENTS = "/api/v1/appointments"
+WORKSHOP_PROFILE = "/api/v1/workshop-profile"
+WORKSHOP_AVATAR = f"{WORKSHOP_PROFILE}/avatar"
 EMPTY_PROFILE = {"phone": None, "alternatePhone": None, "birthDate": None, "avatarVersion": None}
 PROFILE_MIGRATION = "012_user_profiles.sql"
 
@@ -338,3 +340,81 @@ def test_owner_reads_the_correct_profile_and_avatar_only_through_an_existing_app
     assert completed.status_code == 200
     assert api.get(path, headers=owner).json() == metadata.json()
     assert api.get(avatar_path, headers=owner).content == avatar.content
+
+
+def test_workshop_profile_exposes_only_owner_configured_business_details(accounts):
+    api, owner, customer, other = accounts
+    private_details = {"phone": "3005550144", "alternatePhone": "3155550198", "birthDate": "1996-02-29"}
+    assert api.put(PROFILE, headers=owner, json=private_details).status_code == 200
+
+    for method, path, arguments in (
+        ("GET", WORKSHOP_PROFILE, {}),
+        ("PUT", WORKSHOP_PROFILE, {"json": {"phone": "+576015550198"}}),
+        ("GET", WORKSHOP_AVATAR, {}),
+    ):
+        anonymous = api.request(method, path, **arguments)
+        assert anonymous.status_code == 401
+        assert anonymous.headers["cache-control"] == "no-store"
+
+    initial = {
+        "displayName": "EdMotor", "phone": None, "about": None, "address": None,
+        "showAvatar": False, "avatarVersion": None,
+    }
+    assert api.get(WORKSHOP_PROFILE, headers=customer).json() == initial
+    public_details = {
+        "phone": "+57 (601) 555-0198",
+        "about": "  Mantenimiento y repuestos automotrices.  ",
+        "address": "Calle de prueba 42, Bogotá",
+        "showAvatar": False,
+    }
+    assert api.put(WORKSHOP_PROFILE, headers=customer, json=public_details).status_code == 403
+    assert api.put(WORKSHOP_PROFILE, headers=other, json=public_details).status_code == 403
+    saved = api.put(WORKSHOP_PROFILE, headers=owner, json=public_details)
+    assert saved.status_code == 200
+    assert saved.json() == {
+        **initial, **public_details, "phone": "+576015550198", "about": "Mantenimiento y repuestos automotrices.",
+    }
+    for headers in (owner, customer, other):
+        listing = api.get(WORKSHOP_PROFILE, headers=headers)
+        assert listing.status_code == 200
+        assert listing.headers["cache-control"] == "no-store"
+        assert listing.json() == saved.json()
+    assert api.put(WORKSHOP_PROFILE, headers=owner, json={**public_details, "phone": "invalid"}).status_code == 422
+    assert api.put(WORKSHOP_PROFILE, headers=owner, json={**public_details, "address": "x" * 241}).status_code == 422
+    assert api.put(WORKSHOP_PROFILE, headers=owner, json={**public_details, "about": "x" * 1201}).status_code == 422
+    assert api.get(WORKSHOP_PROFILE, headers=customer).json() == saved.json()
+    cleared = api.put(WORKSHOP_PROFILE, headers=owner, json={"phone": None, "about": "  ", "address": None})
+    assert cleared.status_code == 200
+    assert api.get(WORKSHOP_PROFILE, headers=customer).json() == cleared.json() == initial
+    assert api.get(PROFILE, headers=owner).json() == {**private_details, "avatarVersion": None}
+
+
+def test_workshop_avatar_is_shared_only_by_owner_choice(accounts):
+    api, owner, customer, other = accounts
+    with Image.new("RGB", (72, 48), "lightblue") as image, BytesIO() as source:
+        image.save(source, format="JPEG")
+        jpeg = source.getvalue()
+    assert api.put(AVATAR, headers={**customer, "Content-Type": "image/jpeg"}, content=jpeg).status_code == 200
+    assert api.put(WORKSHOP_PROFILE, headers=owner, json={"showAvatar": True}).status_code == 200
+    assert api.get(WORKSHOP_PROFILE, headers=customer).json()["avatarVersion"] is None
+    assert api.get(WORKSHOP_AVATAR, headers=customer).status_code == 404
+    assert api.put(WORKSHOP_PROFILE, headers=owner, json={"showAvatar": False}).status_code == 200
+
+    upload = api.put(AVATAR, headers={**owner, "Content-Type": "image/jpeg"}, content=jpeg)
+    assert upload.status_code == 200
+    assert api.get(WORKSHOP_PROFILE, headers=customer).json()["avatarVersion"] is None
+    assert api.get(WORKSHOP_AVATAR, headers=customer).status_code == 404
+    assert api.put(WORKSHOP_PROFILE, headers=other, json={"showAvatar": True}).status_code == 403
+    enabled = api.put(WORKSHOP_PROFILE, headers=owner, json={"showAvatar": True})
+    assert enabled.status_code == 200
+    assert enabled.json()["avatarVersion"] == upload.json()["avatarVersion"]
+    assert api.get(WORKSHOP_PROFILE, headers=customer).json() == enabled.json()
+    photo = api.get(WORKSHOP_AVATAR, headers=customer)
+    assert photo.status_code == 200
+    assert photo.headers["cache-control"] == "no-store"
+    assert photo.headers["content-type"] == "image/jpeg"
+    assert photo.headers["x-content-type-options"] == "nosniff"
+    assert photo.content == api.get(AVATAR, headers=owner).content
+    assert api.put(WORKSHOP_PROFILE, headers=owner, json={"showAvatar": False}).status_code == 200
+    assert api.get(WORKSHOP_AVATAR, headers=customer).status_code == 404
+    assert api.get(AVATAR, headers=owner).content == photo.content
