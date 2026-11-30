@@ -747,6 +747,40 @@ class OnlineViewModel(private val app: Application) : AndroidViewModel(app) {
         }
     }
 
+    internal suspend fun loadAppointmentCustomerProfile(appointmentId: Long): OnlineAppointmentCustomerProfile {
+        val session = requireSession()
+        if (session.user.role != UserRole.WORKSHOP.name) {
+            throw OnlineInputError("El taller puede consultar el perfil desde una cita.")
+        }
+        val service = requireNotNull(api).service
+        val profile = try {
+            service.appointmentCustomerProfile(session.auth, appointmentId)
+        } catch (error: HttpException) {
+            if (unauthorized(error)) requestExpiration(session)
+            closeErrorResponse(error)
+            throw error
+        }
+        if (liveSession !== session) throw CancellationException("Cambió la sesión del taller.")
+        if (profile.avatarVersion == null) return profile
+
+        val avatar = capture {
+            withContext(Dispatchers.IO) {
+                service.appointmentCustomerAvatar(session.auth, appointmentId).use {
+                    it.byteStream().readWithin(MAX_ACCOUNT_AVATAR_BYTES)
+                }
+            }
+        }
+        if (liveSession !== session) throw CancellationException("Cambió la sesión del taller.")
+        val photoFailure = avatar.exceptionOrNull()
+        closeErrorResponse(photoFailure)
+        if (photoFailure != null && unauthorized(photoFailure)) {
+            requestExpiration(session)
+            throw OnlineInputError("Tu sesión venció. Vuelve a iniciar sesión.")
+        }
+        val photoRemoved = (photoFailure as? HttpException)?.code() == 404
+        return profile.copy(avatar = avatar.getOrNull(), photoUnavailable = avatar.isFailure && !photoRemoved)
+    }
+
     fun createAppointment(
         vehicleId: Long,
         scheduledAtMillis: Long,

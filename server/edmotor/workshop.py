@@ -123,6 +123,11 @@ class AppointmentDto(BaseModel):
     finishedAtMillis: int | None
 
 
+class AppointmentCustomerProfileDto(BaseModel):
+    displayName: str
+    avatarVersion: UUID | None
+
+
 class MaintenancePartRequest(WorkshopRequest):
     productId: Annotated[int, Field(strict=True, ge=1, le=MAX_ID)] | None = None
     name: Annotated[
@@ -376,6 +381,41 @@ def list_appointments(db: Database, user: Actor) -> list[AppointmentDto]:
         (client_id, client_id),
     ).fetchall()
     return [_appointment_dto(row) for row in rows]
+
+
+@router.get("/appointments/{appointment_id}/customer-profile")
+def read_appointment_customer_profile(
+    appointment_id: ResourceId, db: Database, _owner: Owner,
+) -> AppointmentCustomerProfileDto:
+    profile = db.execute(
+        """
+        SELECT u.display_name AS "displayName", p.avatar_version AS "avatarVersion"
+        FROM appointments a
+        JOIN users u ON u.id = a.client_id
+        LEFT JOIN user_profiles p ON p.user_id = a.client_id
+        WHERE a.id = %s
+        """,
+        (appointment_id,),
+    ).fetchone()
+    if profile is None:
+        raise HTTPException(404, "No se encontró la cita para este perfil.")
+    return AppointmentCustomerProfileDto(**profile)
+
+
+@router.get("/appointments/{appointment_id}/customer-profile/avatar", response_class=Response)
+def read_appointment_customer_avatar(appointment_id: ResourceId, db: Database, _owner: Owner) -> Response:
+    profile = db.execute(
+        """
+        SELECT p.avatar_data
+        FROM appointments a
+        JOIN user_profiles p ON p.user_id = a.client_id
+        WHERE a.id = %s AND p.avatar_data IS NOT NULL
+        """,
+        (appointment_id,),
+    ).fetchone()
+    if profile is None:
+        raise HTTPException(404, "No se encontró una foto de perfil para esta cita.")
+    return Response(profile["avatar_data"], media_type="image/jpeg", headers={"X-Content-Type-Options": "nosniff"})
 
 
 @router.post("/appointments", status_code=201)

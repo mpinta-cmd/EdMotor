@@ -33,6 +33,13 @@ internal data class OnlineAccountProfileState(
     val error: String? = null
 )
 
+internal data class OnlineAppointmentCustomerProfile(
+    val displayName: String,
+    val avatarVersion: String?,
+    val avatar: ByteArray? = null,
+    val photoUnavailable: Boolean = false
+)
+
 internal const val MAX_ACCOUNT_AVATAR_BYTES = 1024 * 1024
 private const val ACCOUNT_AVATAR_SIDE = 512
 

@@ -276,3 +276,65 @@ def test_legacy_appointment_gets_profile_phones_and_explicit_omission_stays_priv
     assert listed[legacy["id"]]["alternateContactPhone"] is None
     assert listed[empty["id"]]["contactPhone"] is None
     assert listed[empty["id"]]["alternateContactPhone"] is None
+
+
+def test_owner_reads_the_correct_profile_and_avatar_only_through_an_existing_appointment(accounts):
+    api, owner, customer, other = accounts
+    assert api.put(PROFILE, headers=customer, json={
+        "phone": "3005550144", "alternatePhone": "3155550198", "birthDate": "1996-02-29",
+    }).status_code == 200
+    with Image.new("RGB", (72, 48), "lightblue") as image, BytesIO() as source:
+        image.save(source, format="JPEG")
+        upload = api.put(AVATAR, headers={**customer, "Content-Type": "image/jpeg"}, content=source.getvalue())
+    assert upload.status_code == 200
+
+    booked = api.post(APPOINTMENTS, headers=customer, json={**_booking_payload(api, customer), "contactPhone": None})
+    assert booked.status_code == 201
+    appointment = booked.json()
+    appointment_path = f"{APPOINTMENTS}/{appointment['id']}"
+    path = f"{appointment_path}/customer-profile"
+    avatar_path = f"{path}/avatar"
+
+    for endpoint in (path, avatar_path):
+        for headers, expected in (({}, 401), (customer, 403), (other, 403)):
+            rejected = api.get(endpoint, headers=headers)
+            assert rejected.status_code == expected
+            assert rejected.headers["cache-control"] == "no-store"
+
+    metadata = api.get(path, headers=owner)
+    assert metadata.status_code == 200
+    assert metadata.headers["cache-control"] == "no-store"
+    assert metadata.json() == {
+        "displayName": "Cliente Perfil",
+        "avatarVersion": upload.json()["avatarVersion"],
+    }
+    avatar = api.get(avatar_path, headers=owner)
+    assert avatar.status_code == 200
+    assert avatar.headers["content-type"] == "image/jpeg"
+    assert avatar.headers["cache-control"] == "no-store"
+    assert avatar.headers["x-content-type-options"] == "nosniff"
+    assert avatar.content == api.get(AVATAR, headers=customer).content
+
+    other_booked = api.post(APPOINTMENTS, headers=other, json=_booking_payload(api, other))
+    assert other_booked.status_code == 201
+    other_appointment = other_booked.json()
+    other_appointment_path = f"{APPOINTMENTS}/{other_appointment['id']}"
+    other_path = f"{other_appointment_path}/customer-profile"
+    assert api.get(other_path, headers=owner).json() == {
+        "displayName": "Otro Cliente",
+        "avatarVersion": None,
+    }
+    assert api.get(f"{other_path}/avatar", headers=owner).status_code == 404
+    assert api.delete(other_appointment_path, headers=other, params={"version": other_appointment["version"]}).status_code == 204
+    assert api.get(other_path, headers=owner).status_code == 404
+
+    confirmed = api.patch(appointment_path, headers=owner, json={"version": appointment["version"], "action": "CONFIRM"})
+    assert confirmed.status_code == 200
+    with open_database() as db:
+        db.execute("UPDATE appointments SET scheduled_at = now() - interval '1 minute' WHERE id = %s", (appointment["id"],))
+    completed = api.patch(appointment_path, headers=owner, json={
+        "version": confirmed.json()["version"], "action": "FINISH",
+    })
+    assert completed.status_code == 200
+    assert api.get(path, headers=owner).json() == metadata.json()
+    assert api.get(avatar_path, headers=owner).content == avatar.content

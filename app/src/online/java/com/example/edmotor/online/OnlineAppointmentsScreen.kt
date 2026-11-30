@@ -2,21 +2,11 @@ package com.example.edmotor.online
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ChatBubbleOutline
-import androidx.compose.material.icons.outlined.Phone
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -27,7 +17,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -40,7 +29,6 @@ import com.example.edmotor.model.Appointment
 import com.example.edmotor.model.AppointmentStatus
 import com.example.edmotor.model.AppointmentSyncState
 import com.example.edmotor.model.Vehicle
-import com.example.edmotor.ui.components.EdMotorBottomSheet
 import com.example.edmotor.ui.screens.AppointmentsScreen
 import java.util.TimeZone
 
@@ -224,8 +212,12 @@ internal fun OnlineAppointmentsScreen(
     )
 
     if (contactAppointment != null) {
-        key(contactAppointment.id) {
-            AppointmentCustomerContact(contactAppointment, onClose = { contactAppointmentId = null })
+        key(user.id, contactAppointment.id, contactAppointment.clientId) {
+            AppointmentCustomerProfileSheet(
+                contactAppointment,
+                loadProfile = { vm.loadAppointmentCustomerProfile(contactAppointment.id) },
+                onClose = { contactAppointmentId = null }
+            )
         }
     }
 
@@ -269,68 +261,6 @@ private fun AppointmentPhoneField(
         supportingText = if (error != null) ({ Text(error) }) else null,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
         modifier = Modifier.fillMaxWidth()
-    )
-}
-
-@Composable
-private fun AppointmentCustomerContact(appointment: OnlineAppointment, onClose: () -> Unit) {
-    val context = LocalContext.current
-    var launchError by remember { mutableStateOf<String?>(null) }
-    val phones = listOfNotNull(
-        appointment.contactPhone?.let { "Teléfono principal" to it },
-        appointment.alternateContactPhone?.let { "Teléfono alternativo" to it }
-    )
-
-    fun contact(number: String, viaWhatsApp: Boolean) {
-        launchError = if (openAppointmentContact(context, number, viaWhatsApp)) {
-            null
-        } else if (viaWhatsApp) {
-            "No se pudo abrir WhatsApp para este número."
-        } else {
-            "No se pudo abrir la aplicación Teléfono."
-        }
-    }
-
-    EdMotorBottomSheet(
-        title = { Text("Contacto del cliente") },
-        icon = { Icon(Icons.Outlined.Phone, contentDescription = null, modifier = Modifier.size(22.dp)) },
-        onDismissRequest = onClose,
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text(appointment.clientName, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-                    Text("${appointment.vehicleBrand} ${appointment.vehicleModel} · ${appointment.vehiclePlate}")
-                }
-                if (phones.isEmpty()) {
-                    Text("El cliente no dejó un teléfono para esta cita.")
-                }
-                phones.forEach { (label, number) ->
-                    Surface(
-                        shape = MaterialTheme.shapes.large,
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        contentColor = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(label, style = MaterialTheme.typography.labelLarge)
-                            Text(number, style = MaterialTheme.typography.titleMedium)
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                OutlinedButton(onClick = { contact(number, viaWhatsApp = true) }) {
-                                    Icon(Icons.Outlined.ChatBubbleOutline, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Text("Mandar mensaje de WhatsApp", modifier = Modifier.padding(start = 6.dp))
-                                }
-                                TextButton(onClick = { contact(number, viaWhatsApp = false) }) {
-                                    Icon(Icons.Outlined.Phone, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Text("Llamar", modifier = Modifier.padding(start = 6.dp))
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = onClose) { Text("Cerrar") } },
-        errorMessage = launchError
     )
 }
 

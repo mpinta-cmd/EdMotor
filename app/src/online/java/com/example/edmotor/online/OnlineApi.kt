@@ -162,6 +162,17 @@ internal interface OnlineService {
     @GET("appointments")
     suspend fun appointments(@Header("Authorization") auth: String): List<OnlineAppointment>
 
+    @GET("appointments/{id}/customer-profile")
+    suspend fun appointmentCustomerProfile(
+        @Header("Authorization") auth: String, @Path("id") id: Long
+    ): OnlineAppointmentCustomerProfile
+
+    @Streaming
+    @GET("appointments/{id}/customer-profile/avatar")
+    suspend fun appointmentCustomerAvatar(
+        @Header("Authorization") auth: String, @Path("id") id: Long
+    ): ResponseBody
+
     @POST("appointments")
     suspend fun createAppointment(@Header("Authorization") auth: String, @Body body: RequestBody): OnlineAppointment
 
