@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -218,9 +219,9 @@ internal fun DashboardScreen(
         item(key = "scan") {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
+                shape = MaterialTheme.shapes.large,
                 color = colors.surface,
-                border = BorderStroke(1.dp, colors.outline)
+                border = BorderStroke(1.dp, colors.outlineVariant)
             ) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     issue?.let { DashboardNotice(it, urgent = true) }
@@ -322,7 +323,7 @@ internal fun DashboardScreen(
                                     captureSignal++
                                 },
                                 enabled = cameraReady && !awaitingFrame,
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                             ) { Text(if (awaitingFrame) "Capturando…" else "Escanear tablero") }
                         }
                         analyzing -> {
@@ -363,7 +364,7 @@ internal fun DashboardScreen(
                                     }
                                 },
                                 enabled = !savingPhoto,
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                             ) {
                                 Icon(Icons.Outlined.CameraAlt, contentDescription = null, modifier = Modifier.size(20.dp))
                                 Text(
@@ -429,8 +430,16 @@ internal fun DashboardScreen(
             }
         }
         item(key = "guideSwitch") {
-            OutlinedButton(onClick = { guideOpen = !guideOpen }, modifier = Modifier.fillMaxWidth()) {
-                Text(if (guideOpen) "Ocultar guía de testigos" else "Consultar guía de testigos")
+            OutlinedButton(
+                onClick = { guideOpen = !guideOpen },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                border = BorderStroke(1.dp, colors.outline)
+            ) {
+                Icon(Icons.Outlined.Search, contentDescription = null, modifier = Modifier.size(19.dp))
+                Text(
+                    if (guideOpen) "Ocultar guía de testigos" else "Consultar guía de testigos",
+                    modifier = Modifier.padding(start = 8.dp)
+                )
             }
         }
         if (guideOpen) {
@@ -498,23 +507,33 @@ private fun DashboardHeader(historyEnabled: Boolean, onHistory: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
-        color = colors.primaryContainer,
-        contentColor = colors.onPrimaryContainer
+        shape = MaterialTheme.shapes.large,
+        color = colors.surface,
+        border = BorderStroke(1.dp, colors.outlineVariant)
     ) {
-        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.Speed, contentDescription = null, modifier = Modifier.size(28.dp))
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Surface(
+                    shape = MaterialTheme.shapes.small,
+                    color = colors.primaryContainer,
+                    contentColor = colors.onPrimaryContainer
+                ) {
+                    Box(Modifier.size(42.dp), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Outlined.Speed, contentDescription = null, modifier = Modifier.size(24.dp))
+                    }
+                }
                 Text(
                     "Testigos EdMotor",
                     modifier = Modifier.semantics { heading() },
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.ExtraBold
+                    style = MaterialTheme.typography.headlineSmall
                 )
             }
-            Text("Usa la cámara con el vehículo detenido en un lugar seguro.", style = MaterialTheme.typography.bodyMedium)
-            Text("Guarda una foto del tablero para consultarla en este dispositivo.", style = MaterialTheme.typography.bodySmall)
-            OutlinedButton(onClick = onHistory, enabled = historyEnabled) {
+            Text(
+                "Usa la cámara con el vehículo detenido en un lugar seguro.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.onSurfaceVariant
+            )
+            TextButton(onClick = onHistory, enabled = historyEnabled) {
                 Icon(Icons.Outlined.History, contentDescription = null, modifier = Modifier.size(18.dp))
                 Text("Historial de fotos", modifier = Modifier.padding(start = 8.dp))
             }
@@ -630,9 +649,9 @@ private fun DashboardIndicatorCard(
     }
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
+        shape = MaterialTheme.shapes.large,
         color = colors.surface,
-        border = BorderStroke(1.dp, colors.outline)
+        border = BorderStroke(1.dp, colors.outlineVariant)
     ) {
         Column {
             Row(
@@ -656,7 +675,7 @@ private fun DashboardIndicatorCard(
                 }
             }
             if (expanded) {
-                HorizontalDivider(color = colors.outline)
+                HorizontalDivider(color = colors.outlineVariant)
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     val priorityColor = when (urgency) {
                         DashboardUrgency.STOP_SAFELY -> colors.errorContainer to colors.onErrorContainer

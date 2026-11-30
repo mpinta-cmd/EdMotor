@@ -2,14 +2,15 @@ package com.example.edmotor.online
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -22,7 +23,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
 import androidx.compose.material.icons.automirrored.outlined.ShowChart
@@ -56,9 +56,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -69,6 +67,9 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.edmotor.ui.components.EdMotorStatus
+import com.example.edmotor.ui.components.EdMotorStatusTone
+import com.example.edmotor.ui.components.edMotorStatusColors
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.text.Normalizer
@@ -206,7 +207,10 @@ internal fun OnlineStatisticsScreen(
 private fun StatisticsTabs(selected: StatisticsTab, onSelect: (StatisticsTab) -> Unit, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
     Surface(
-        modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = colors.surfaceContainerHigh
+        modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        color = colors.surfaceContainerHigh,
+        border = BorderStroke(1.dp, colors.outlineVariant)
     ) {
         Row(
             Modifier.selectableGroup().padding(4.dp),
@@ -217,9 +221,9 @@ private fun StatisticsTabs(selected: StatisticsTab, onSelect: (StatisticsTab) ->
                 Surface(
                     modifier = Modifier.weight(1f).heightIn(min = 48.dp)
                         .selectable(selected = active, onClick = { onSelect(tab) }, role = Role.Tab),
-                    shape = MaterialTheme.shapes.medium,
-                    color = if (active) colors.primaryContainer else Color.Transparent,
-                    contentColor = if (active) colors.onPrimaryContainer else colors.onSurfaceVariant
+                    shape = MaterialTheme.shapes.small,
+                    color = if (active) colors.surface else Color.Transparent,
+                    contentColor = if (active) colors.primary else colors.onSurfaceVariant
                 ) {
                     Row(
                         Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
@@ -250,17 +254,27 @@ private fun SalesPeriod(days: Int, onDaysChange: (Int) -> Unit) {
 @Composable
 private fun SalesSummary(sales: OnlineSalesStatistics) {
     val colors = MaterialTheme.colorScheme
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Surface(shape = MaterialTheme.shapes.extraLarge, color = colors.primaryContainer, contentColor = colors.onPrimaryContainer) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = MaterialTheme.shapes.extraLarge,
+            color = colors.primaryContainer,
+            contentColor = colors.onPrimaryContainer
+        ) {
             Column(
-                Modifier.fillMaxWidth()
-                    .background(Brush.horizontalGradient(listOf(colors.primaryContainer, colors.primaryContainer.copy(alpha = .88f))))
-                    .padding(17.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                Modifier.padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text("Ingresos cobrados", style = MaterialTheme.typography.titleSmall)
-                Text(money(sales.totalCop), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold)
-                HorizontalDivider(color = colors.onPrimaryContainer.copy(alpha = .22f))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Ingresos cobrados", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                    Icon(Icons.AutoMirrored.Outlined.ShowChart, contentDescription = null, modifier = Modifier.size(22.dp))
+                }
+                Text(money(sales.totalCop), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                HorizontalDivider(color = colors.onPrimaryContainer.copy(alpha = .20f))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -271,14 +285,12 @@ private fun SalesSummary(sales: OnlineSalesStatistics) {
                 }
             }
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             StatisticsMetric(
-                "Pedidos pagados", number(sales.orderCount), Icons.AutoMirrored.Outlined.ReceiptLong, Modifier.weight(1f),
-                colors.secondaryContainer, colors.onSecondaryContainer
+                "Pedidos pagados", number(sales.orderCount), Icons.AutoMirrored.Outlined.ReceiptLong, Modifier.weight(1f).fillMaxHeight()
             )
             StatisticsMetric(
-                "Unidades vendidas", number(sales.unitsSold), Icons.Outlined.ShoppingBag, Modifier.weight(1f),
-                colors.tertiaryContainer, colors.onTertiaryContainer
+                "Unidades vendidas", number(sales.unitsSold), Icons.Outlined.ShoppingBag, Modifier.weight(1f).fillMaxHeight()
             )
         }
     }
@@ -298,7 +310,7 @@ private fun SalesChart(points: List<OnlineSalesPoint>, days: Int) {
 
     Surface(
         modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large,
-        color = colors.surfaceContainerLow, border = BorderStroke(1.dp, colors.outlineVariant)
+        color = colors.surface, border = BorderStroke(1.dp, colors.outlineVariant)
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             StatisticsHeading("Ingresos por período")
@@ -315,7 +327,12 @@ private fun SalesChart(points: List<OnlineSalesPoint>, days: Int) {
                             pointLabel(points, index, days),
                             style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant
                         )
-                        Text(money(points[index].totalCop), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Text(
+                            money(points[index].totalCop),
+                            style = MaterialTheme.typography.titleLarge,
+                            color = colors.primary,
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                     if (points.size > 1) {
                         IconButton(onClick = { selected = index - 1 }, enabled = index > 0) {
@@ -383,7 +400,7 @@ private fun SalesBars(fractions: List<Float>, selected: Int, onSelect: (Int) -> 
             if (height > 0f || index == selected) {
                 val visibleHeight = height.coerceAtLeast(if (index == selected) 2.dp.toPx() else 1.dp.toPx())
                 drawRoundRect(
-                    color = if (index == selected) colors.secondary else colors.primary.copy(alpha = .78f),
+                    color = if (index == selected) colors.primary else colors.primary.copy(alpha = .58f),
                     topLeft = Offset(index * step + (step - barWidth) / 2, size.height - visibleHeight),
                     size = Size(barWidth, visibleHeight),
                     cornerRadius = radius
@@ -395,6 +412,7 @@ private fun SalesBars(fractions: List<Float>, selected: Int, onSelect: (Int) -> 
 
 @Composable
 private fun SoldProductRow(product: OnlineTopSoldProduct, onOpen: (() -> Unit)?) {
+    val colors = MaterialTheme.colorScheme
     val content: @Composable () -> Unit = {
         Row(
             Modifier.fillMaxWidth().padding(13.dp),
@@ -405,42 +423,42 @@ private fun SoldProductRow(product: OnlineTopSoldProduct, onOpen: (() -> Unit)?)
                 Text(
                     unitsLabel(product.quantity, "vendida", "vendidas"),
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = colors.onSurfaceVariant
                 )
             }
-            Text(money(product.totalCop), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            Text(money(product.totalCop), style = MaterialTheme.typography.titleSmall, color = colors.primary, fontWeight = FontWeight.Bold)
             if (onOpen != null) Icon(Icons.Outlined.ChevronRight, contentDescription = null, modifier = Modifier.size(19.dp))
         }
     }
     if (onOpen == null) {
-        Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerLow, content = content)
+        Surface(shape = MaterialTheme.shapes.medium, color = colors.surface,
+            border = BorderStroke(1.dp, colors.outlineVariant), content = content)
     } else {
-        Surface(onClick = onOpen, shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerLow, content = content)
+        Surface(onClick = onOpen, shape = MaterialTheme.shapes.medium, color = colors.surface,
+            border = BorderStroke(1.dp, colors.outlineVariant), content = content)
     }
 }
 
 @Composable
 private fun InventorySummary(inventory: OnlineInventoryStatistics) {
     val colors = MaterialTheme.colorScheme
-    val availableColors = availableStockColors()
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         StatisticsHeading("Estado del inventario")
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             StatisticsMetric(
-                "Referencias", number(inventory.productCount), Icons.Outlined.Inventory2, Modifier.weight(1f),
-                colors.primaryContainer, colors.onPrimaryContainer
+                "Referencias", number(inventory.productCount), Icons.Outlined.Inventory2, Modifier.weight(1f).fillMaxHeight()
             )
             StatisticsMetric(
-                "Unidades en stock", number(inventory.totalUnits), Icons.Outlined.ShoppingBag, Modifier.weight(1f),
-                colors.tertiaryContainer, colors.onTertiaryContainer
+                "Unidades en stock", number(inventory.totalUnits), Icons.Outlined.ShoppingBag, Modifier.weight(1f).fillMaxHeight()
             )
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             StockSummaryTile(
-                "Stock normal", inventory.availableCount - inventory.lowStockCount, availableColors, Modifier.weight(1f)
+                "Stock normal", inventory.availableCount - inventory.lowStockCount, EdMotorStatusTone.SUCCESS,
+                Modifier.weight(1f).fillMaxHeight()
             )
-            StockSummaryTile("Stock bajo", inventory.lowStockCount, colors.secondaryContainer to colors.onSecondaryContainer, Modifier.weight(1f))
-            StockSummaryTile("Agotados", inventory.outOfStockCount, colors.errorContainer to colors.onErrorContainer, Modifier.weight(1f))
+            StockSummaryTile("Stock bajo", inventory.lowStockCount, EdMotorStatusTone.WARNING, Modifier.weight(1f).fillMaxHeight())
+            StockSummaryTile("Agotados", inventory.outOfStockCount, EdMotorStatusTone.ERROR, Modifier.weight(1f).fillMaxHeight())
         }
         if (inventory.lowStockLimit > 0) {
             Text(
@@ -454,24 +472,34 @@ private fun InventorySummary(inventory: OnlineInventoryStatistics) {
 
 @Composable
 private fun StatisticsMetric(
-    title: String, value: String, icon: ImageVector, modifier: Modifier,
-    containerColor: Color, contentColor: Color
+    title: String, value: String, icon: ImageVector, modifier: Modifier
 ) {
+    val colors = MaterialTheme.colorScheme
     Surface(
-        modifier, shape = MaterialTheme.shapes.large, color = containerColor, contentColor = contentColor
+        modifier,
+        shape = MaterialTheme.shapes.medium,
+        color = colors.surface,
+        border = BorderStroke(1.dp, colors.outlineVariant)
     ) {
-        Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(19.dp))
-            Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
-            Text(title, style = MaterialTheme.typography.labelMedium)
+        Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Surface(
+                shape = MaterialTheme.shapes.small,
+                color = colors.primaryContainer,
+                contentColor = colors.onPrimaryContainer
+            ) {
+                Icon(icon, contentDescription = null, modifier = Modifier.padding(8.dp).size(19.dp))
+            }
+            Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Text(title, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
         }
     }
 }
 
 @Composable
-private fun StockSummaryTile(label: String, count: Int, colors: Pair<Color, Color>, modifier: Modifier) {
+private fun StockSummaryTile(label: String, count: Int, tone: EdMotorStatusTone, modifier: Modifier) {
+    val colors = edMotorStatusColors(tone)
     Surface(modifier, shape = MaterialTheme.shapes.medium, color = colors.first, contentColor = colors.second) {
-        Column(Modifier.padding(horizontal = 9.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(Modifier.padding(horizontal = 10.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(number(count), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Text(label, style = MaterialTheme.typography.labelMedium)
         }
@@ -509,12 +537,12 @@ private fun InventorySearch(
 private fun InventoryProductRow(item: OnlineInventoryStatisticItem, lowLimit: Int, onOpen: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val low = item.stock in 1..lowLimit
-    val stockColors = when {
-        item.stock <= 0 -> colors.errorContainer to colors.onErrorContainer
-        low -> colors.secondaryContainer to colors.onSecondaryContainer
-        else -> availableStockColors()
-    }
-    Surface(onClick = onOpen, shape = MaterialTheme.shapes.medium, color = colors.surfaceContainerLow) {
+    Surface(
+        onClick = onOpen,
+        shape = MaterialTheme.shapes.medium,
+        color = colors.surface,
+        border = BorderStroke(1.dp, colors.outlineVariant)
+    ) {
         Row(
             Modifier.fillMaxWidth().padding(13.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically
@@ -523,30 +551,22 @@ private fun InventoryProductRow(item: OnlineInventoryStatisticItem, lowLimit: In
                 Text(item.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                 Text(item.category, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
             }
-            Surface(shape = MaterialTheme.shapes.small, color = stockColors.first, contentColor = stockColors.second) {
-                Row(
-                    Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(Modifier.size(6.dp).background(stockColors.second, CircleShape))
-                    Column(horizontalAlignment = Alignment.End) {
-                        Text(
-                            if (item.stock <= 0) "Agotado" else unitsLabel(item.stock.toLong()),
-                            style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold
-                        )
-                        if (low) Text("Stock bajo", style = MaterialTheme.typography.labelSmall)
-                    }
+            when {
+                item.stock <= 0 -> EdMotorStatus("Agotado", EdMotorStatusTone.ERROR)
+                low -> Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(
+                        unitsLabel(item.stock.toLong()),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    EdMotorStatus("Stock bajo", EdMotorStatusTone.WARNING)
                 }
+                else -> EdMotorStatus(unitsLabel(item.stock.toLong()), EdMotorStatusTone.SUCCESS)
             }
             Icon(Icons.Outlined.ChevronRight, contentDescription = null, modifier = Modifier.size(17.dp))
         }
     }
 }
-
-@Composable
-private fun availableStockColors(): Pair<Color, Color> =
-    if (MaterialTheme.colorScheme.surface.luminance() < .35f) Color(0xFF12453B) to Color(0xFFAAEBD8)
-    else Color(0xFFD7F4E9) to Color(0xFF095748)
 
 @Composable
 private fun StatisticsHeading(title: String) {

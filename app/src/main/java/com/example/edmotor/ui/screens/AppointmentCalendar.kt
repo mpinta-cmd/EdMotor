@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ChevronLeft
 import androidx.compose.material.icons.outlined.ChevronRight
@@ -72,8 +71,8 @@ internal fun AppointmentMonthCalendar(
     Surface(
         modifier = Modifier.fillMaxWidth(),
         color = colors.surface,
-        shape = RoundedCornerShape(22.dp),
-        border = BorderStroke(1.dp, colors.outline)
+        shape = MaterialTheme.shapes.large,
+        border = BorderStroke(1.dp, colors.outlineVariant)
     ) {
         Column(
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
@@ -81,13 +80,13 @@ internal fun AppointmentMonthCalendar(
         ) {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(14.dp),
-                color = colors.primaryContainer,
-                contentColor = colors.onPrimaryContainer
+                shape = MaterialTheme.shapes.medium,
+                color = colors.surfaceContainerHigh,
+                contentColor = colors.onSurface
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = { onSelectDay(moveMonth(monthStart, -1)) }) {
-                        Icon(Icons.Outlined.ChevronLeft, contentDescription = "Mes anterior")
+                        Icon(Icons.Outlined.ChevronLeft, contentDescription = "Mes anterior", tint = colors.primary)
                     }
                     Text(
                         monthTitle,
@@ -97,17 +96,17 @@ internal fun AppointmentMonthCalendar(
                         textAlign = TextAlign.Center
                     )
                     IconButton(onClick = { onSelectDay(moveMonth(monthStart, 1)) }) {
-                        Icon(Icons.Outlined.ChevronRight, contentDescription = "Mes siguiente")
+                        Icon(Icons.Outlined.ChevronRight, contentDescription = "Mes siguiente", tint = colors.primary)
                     }
                     IconButton(onClick = { onSelectDay(today) }) {
-                        Icon(Icons.Outlined.Today, contentDescription = "Ir a hoy")
+                        Icon(Icons.Outlined.Today, contentDescription = "Ir a hoy", tint = colors.primary)
                     }
                 }
             }
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(9.dp),
-                color = colors.surfaceVariant,
+                shape = MaterialTheme.shapes.small,
+                color = colors.surface,
                 contentColor = colors.onSurfaceVariant
             ) {
                 Row(
@@ -181,7 +180,7 @@ private fun AppointmentCalendarDay(
                 else -> "$count citas"
             }
         },
-        shape = RoundedCornerShape(12.dp),
+        shape = MaterialTheme.shapes.small,
         color = when {
             selected -> colors.primary
             hasActiveAppointments -> colors.primaryContainer
@@ -211,8 +210,8 @@ private fun AppointmentCalendarDay(
             if (count > 0) {
                 Surface(
                     shape = CircleShape,
-                    color = if (hasActiveAppointments) colors.secondaryContainer else colors.surfaceVariant,
-                    contentColor = if (hasActiveAppointments) colors.onSecondaryContainer else colors.onSurfaceVariant
+                    color = if (selected) colors.onPrimary else colors.surface,
+                    contentColor = if (selected) colors.primary else colors.onSurfaceVariant
                 ) {
                     Text(
                         count.toString(),

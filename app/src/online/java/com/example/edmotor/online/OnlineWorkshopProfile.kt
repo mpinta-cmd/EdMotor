@@ -1,9 +1,11 @@
 package com.example.edmotor.online
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -19,7 +21,6 @@ import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.Phone
 import androidx.compose.material.icons.outlined.Storefront
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -81,8 +82,8 @@ internal fun OnlineWorkshopProfilePane(
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(
             modifier = Modifier.widthIn(max = 560.dp).fillMaxSize().verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 18.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             OnlineProfileCover(
                 displayName = ownerName ?: "EdMotor",
@@ -93,7 +94,11 @@ internal fun OnlineWorkshopProfilePane(
             )
 
             if (isWorkshop && details != null) {
-                OutlinedButton(onClick = { editorOpen = true }, modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(
+                    onClick = { editorOpen = true },
+                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
+                    shape = MaterialTheme.shapes.medium
+                ) {
                     Icon(Icons.Outlined.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
                     Text("Editar ficha del taller", modifier = Modifier.padding(start = 8.dp))
                 }
@@ -141,9 +146,14 @@ internal fun OnlineWorkshopProfilePane(
 @Composable
 private fun WorkshopContactCard(phone: String?, openDialer: (String) -> Boolean) {
     var launchFailed by remember(phone) { mutableStateOf(false) }
+    val colors = MaterialTheme.colorScheme
     WorkshopSection(title = "Contacto", icon = Icons.Outlined.Phone) {
         if (phone.isNullOrBlank()) {
-            Text("El taller aún no ha publicado su teléfono.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                "El taller aún no ha publicado su teléfono.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.onSurfaceVariant
+            )
         } else {
             Row(
                 Modifier.fillMaxWidth(),
@@ -151,7 +161,11 @@ private fun WorkshopContactCard(phone: String?, openDialer: (String) -> Boolean)
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(phone, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                FilledTonalButton(onClick = { launchFailed = !openDialer(phone) }) {
+                Button(
+                    onClick = { launchFailed = !openDialer(phone) },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                    shape = MaterialTheme.shapes.medium
+                ) {
                     Text("Llamar")
                 }
             }
@@ -170,7 +184,11 @@ private fun WorkshopLocationCard(
     var launchFailed by remember(address) { mutableStateOf(false) }
     WorkshopSection(title = "Ubicación", icon = Icons.Outlined.LocationOn) {
         if (address.isNullOrBlank()) {
-            Text("El taller aún no ha publicado su dirección.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                "El taller aún no ha publicado su dirección.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         } else {
             Text(address, style = MaterialTheme.typography.titleMedium)
             OnlineWorkshopMapPreview(
@@ -192,17 +210,18 @@ private fun WorkshopSection(title: String, icon: ImageVector, content: @Composab
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
         color = colors.surfaceContainerLow,
-        contentColor = colors.onSurface
+        contentColor = colors.onSurface,
+        border = BorderStroke(1.dp, colors.outlineVariant)
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
-                horizontalArrangement = Arrangement.spacedBy(9.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(icon, contentDescription = null, tint = colors.primary, modifier = Modifier.size(20.dp))
+                ProfileSectionIcon(icon)
                 Text(title, modifier = Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
             }
             content()
@@ -271,6 +290,7 @@ private fun WorkshopProfileEditor(
                     isError = !phoneValid,
                     singleLine = true,
                     enabled = available,
+                    shape = MaterialTheme.shapes.medium,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -282,6 +302,7 @@ private fun WorkshopProfileEditor(
                     minLines = 2,
                     maxLines = 3,
                     enabled = available,
+                    shape = MaterialTheme.shapes.medium,
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
@@ -291,6 +312,7 @@ private fun WorkshopProfileEditor(
                     minLines = 3,
                     maxLines = 6,
                     enabled = available,
+                    shape = MaterialTheme.shapes.medium,
                     modifier = Modifier.fillMaxWidth()
                 )
                 Row(

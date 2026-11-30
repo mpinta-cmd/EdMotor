@@ -3,9 +3,11 @@ package com.example.edmotor.online
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -181,27 +183,33 @@ internal fun OnlineAppointmentsScreen(
         onOpenGarage = onOpenGarage,
         handleSystemBack = false,
         bookingContactFields = if (isWorkshop) null else ({
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Contacto para esta cita", style = MaterialTheme.typography.titleSmall)
-                Text(
-                    "El taller podrá usar estos números para coordinar la cita y la entrega de tu vehículo.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                AppointmentPhoneField(
-                    label = "Teléfono principal (opcional)",
-                    value = phone,
-                    onValueChange = { phoneDraft = it },
-                    error = phoneError,
-                    enabled = !state.busy
-                )
-                AppointmentPhoneField(
-                    label = "Teléfono alternativo (opcional)",
-                    value = alternate,
-                    onValueChange = { alternateDraft = it },
-                    error = alternateError,
-                    enabled = !state.busy
-                )
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = MaterialTheme.shapes.medium,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh
+            ) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Contacto para esta cita", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        "El taller podrá usar estos números para coordinar la cita y la entrega de tu vehículo.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    AppointmentPhoneField(
+                        label = "Teléfono principal (opcional)",
+                        value = phone,
+                        onValueChange = { phoneDraft = it },
+                        error = phoneError,
+                        enabled = !state.busy
+                    )
+                    AppointmentPhoneField(
+                        label = "Teléfono alternativo (opcional)",
+                        value = alternate,
+                        onValueChange = { alternateDraft = it },
+                        error = alternateError,
+                        enabled = !state.busy
+                    )
+                }
             }
         }),
         bookingContactValid = phoneError == null && alternateError == null,

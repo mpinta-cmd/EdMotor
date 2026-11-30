@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -35,7 +36,7 @@ internal fun GuestGarageScreen(onCreateAccount: () -> Unit, onBrowseCatalog: () 
         OnlineSectionTitle("Mi garaje", Icons.Outlined.DirectionsCar)
         GuestActionCard(
             title = "Dale un lugar a tu carro",
-            description = "Crea tu cuenta para guardar tu vehículo y consultar lo que se le ha hecho en el taller.",
+            description = "Crea tu cuenta para guardar tus vehículos y consultar su historial de mantenimiento.",
             actionLabel = "Crear mi garaje",
             onAction = onCreateAccount
         )
@@ -56,7 +57,7 @@ internal fun GuestGarageScreen(onCreateAccount: () -> Unit, onBrowseCatalog: () 
                 GarageFeature(Icons.Outlined.History, "Bitácora del taller", "Informes de tus mantenimientos")
             }
         }
-        OutlinedButton(onClick = onBrowseCatalog, modifier = Modifier.fillMaxWidth()) {
+        OutlinedButton(onClick = onBrowseCatalog, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
             Text("Explorar repuestos")
         }
     }
@@ -68,7 +69,7 @@ internal fun GuestAppointmentsScreen(onAuthenticate: () -> Unit) {
         OnlineSectionTitle("Citas", Icons.Outlined.CalendarMonth)
         GuestActionCard(
             title = "Agenda una visita al taller",
-            description = "Con tu perfil puedes elegir un vehículo y una fecha, indicar el motivo y consultar la confirmación del taller.",
+            description = "Elige el vehículo y la fecha. Puedes consultar en Citas cuando el taller confirme la visita.",
             actionLabel = "Solicitar una cita",
             onAction = onAuthenticate
         )
@@ -83,7 +84,7 @@ private fun GuestPage(content: @Composable () -> Unit) {
     ) {
         Column(
             modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             content()
         }
@@ -107,7 +108,13 @@ private fun GuestActionCard(title: String, description: String, actionLabel: Str
                 fontWeight = FontWeight.Bold
             )
             Text(description, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
-            Button(onClick = onAction, modifier = Modifier.fillMaxWidth()) { Text(actionLabel) }
+            Button(
+                onClick = onAction,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                shape = MaterialTheme.shapes.medium
+            ) {
+                Text(actionLabel)
+            }
         }
     }
 }

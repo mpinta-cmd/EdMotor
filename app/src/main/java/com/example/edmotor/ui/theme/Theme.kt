@@ -50,14 +50,14 @@ private val LightColorScheme = lightColorScheme(
     surfaceContainerLowest = SuperficieClaro,
     surfaceContainerLow = Color(0xFFF8FAFD),
     surfaceContainer = FondoClaro,
-    surfaceContainerHigh = Color(0xFFEBF0F7),
-    surfaceContainerHighest = Color(0xFFE3EAF4),
+    surfaceContainerHigh = Color(0xFFECF0F7),
+    surfaceContainerHighest = Color(0xFFE4EAF4),
 
     surfaceVariant = TarjetaVarianteClaro,
     onSurfaceVariant = TextoSecundarioClaro,
 
     outline = BordeClaro,
-    outlineVariant = Color(0xFFDCE4EF),
+    outlineVariant = Color(0xFFD8E0ED),
 
     error = ErrorClaro,
     onError = Color.White
@@ -87,17 +87,17 @@ private val DarkColorScheme = darkColorScheme(
 
     surface = SuperficieOscuro,
     onSurface = TextoPrincipalOscuro,
-    surfaceContainerLowest = Color(0xFF0A101B),
-    surfaceContainerLow = Color(0xFF101A2A),
-    surfaceContainer = Color(0xFF18263A),
-    surfaceContainerHigh = Color(0xFF22324B),
-    surfaceContainerHighest = Color(0xFF2B3C55),
+    surfaceContainerLowest = Color(0xFF0C111A),
+    surfaceContainerLow = Color(0xFF141A26),
+    surfaceContainer = Color(0xFF1D2635),
+    surfaceContainerHigh = Color(0xFF252F42),
+    surfaceContainerHighest = Color(0xFF303D53),
 
     surfaceVariant = TarjetaVarianteOscuro,
     onSurfaceVariant = TextoSecundarioOscuro,
 
     outline = BordeOscuro,
-    outlineVariant = Color(0xFF293B53),
+    outlineVariant = Color(0xFF334055),
 
     error = ErrorOscuro,
     onError = Color(0xFF410002)

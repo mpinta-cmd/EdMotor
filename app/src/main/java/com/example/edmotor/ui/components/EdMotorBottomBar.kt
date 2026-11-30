@@ -1,8 +1,6 @@
 package com.example.edmotor.ui.components
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -10,10 +8,8 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -35,6 +31,7 @@ import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.DirectionsCar
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material3.Icon
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -69,13 +66,11 @@ private val tabs = listOf(
 )
 private val ownerTabs = tabs + EdMotorTab(Routes.STATISTICS, "Estadísticas", Icons.Outlined.BarChart)
 
-private val iconSize = 24.dp
-private val tabHorizontalPadding = 4.dp
-private val badgeGap = 4.dp
+private val iconSize = 22.dp
+private val tabHorizontalPadding = 3.dp
 private val badgeHorizontalPadding = 5.dp
 private val badgeVerticalPadding = 2.dp
-private val dockPadding = 6.dp
-private val tabGap = 3.dp
+private val tabGap = 2.dp
 private const val maxBadgeDisplay = "99+"
 
 @Composable
@@ -107,23 +102,16 @@ fun EdMotorBottomBar(
         }
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(colors.background)
-            .navigationBarsPadding()
-            .padding(horizontal = 12.dp)
-            .padding(top = 5.dp, bottom = 8.dp),
-        contentAlignment = Alignment.Center
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = colors.surface
     ) {
-        Surface(
-            modifier = Modifier.widthIn(max = 620.dp).fillMaxWidth(),
-            color = colors.surface,
-            shape = RoundedCornerShape(26.dp),
-            border = BorderStroke(1.dp, colors.outline),
-            shadowElevation = 5.dp
+        Column(
+            Modifier.navigationBarsPadding(),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            BoxWithConstraints(Modifier.padding(dockPadding)) {
+            HorizontalDivider(color = colors.outlineVariant)
+            BoxWithConstraints(Modifier.widthIn(max = 620.dp).fillMaxWidth().padding(horizontal = 8.dp)) {
                 val minTabWidth = maxOf(48.dp, (maxWidth - tabGap * (visibleTabs.size - 1)) / visibleTabs.size)
 
                 LazyRow(
@@ -175,16 +163,10 @@ private fun EdMotorTabButton(
         if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant,
         label = "tabContent"
     )
-    val indicatorWidth by animateDpAsState(
-        if (selected) 16.dp else 0.dp,
-        label = "tabIndicator"
-    )
-
     Column(
         modifier = modifier
-            .heightIn(min = 62.dp)
-            .clip(RoundedCornerShape(18.dp))
-            .background(tileColor)
+            .heightIn(min = 59.dp)
+            .clip(MaterialTheme.shapes.medium)
             .selectable(selected = selected, role = Role.Tab, onClick = onClick)
             .semantics {
                 if (count > 0) {
@@ -198,15 +180,18 @@ private fun EdMotorTabButton(
             }
             .padding(horizontal = tabHorizontalPadding, vertical = 5.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
+        verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)
     ) {
         Row(
-            modifier = Modifier.heightIn(min = iconLaneHeight),
+            modifier = Modifier
+                .heightIn(min = iconLaneHeight)
+                .background(tileColor, RoundedCornerShape(9.dp))
+                .padding(horizontal = if (count > 0) 4.dp else 11.dp),
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(tab.icon, contentDescription = null, modifier = Modifier.size(iconSize), tint = contentColor)
             if (count > 0) {
-                Spacer(Modifier.width(badgeGap))
                 Box(
                     modifier = Modifier
                         .background(colors.secondaryContainer, CircleShape)
@@ -236,11 +221,5 @@ private fun EdMotorTabButton(
             modifier = Modifier.fillMaxWidth()
         )
 
-        Spacer(Modifier.height(3.dp))
-        Box(
-            Modifier
-                .size(width = indicatorWidth, height = 2.dp)
-                .background(colors.primary, CircleShape)
-        )
     }
 }

@@ -17,21 +17,22 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
+import androidx.compose.material.icons.outlined.AccessTime
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material.icons.outlined.ShoppingCart
 import androidx.compose.material.icons.outlined.ShoppingCartCheckout
+import androidx.compose.material.icons.outlined.Storefront
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -46,12 +47,15 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.edmotor.model.OrderStatus
 import com.example.edmotor.model.UserRole
 import com.example.edmotor.ui.components.EdMotorBottomSheet
+import com.example.edmotor.ui.components.EdMotorStatus
+import com.example.edmotor.ui.components.EdMotorStatusTone
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -89,9 +93,12 @@ internal fun OnlineCartScreen(
             item(key = "unavailable") { OnlineListNote("El carrito está disponible en el perfil de cliente.") }
         } else if (cart.isEmpty()) {
             item(key = "empty") {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    OnlineListNote("Tu carrito está vacío. Selecciona repuestos del catálogo.")
-                    OutlinedButton(onClick = onBrowseCatalog, modifier = Modifier.fillMaxWidth()) {
+                OrdersEmptyState(
+                    title = "Tu carrito está vacío",
+                    description = "Agrega los repuestos que necesitas desde el catálogo.",
+                    icon = Icons.Outlined.ShoppingCart
+                ) {
+                    Button(onClick = onBrowseCatalog) {
                         Text("Explorar repuestos")
                     }
                 }
@@ -113,13 +120,18 @@ internal fun OnlineCartScreen(
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = MaterialTheme.shapes.large,
-                    color = colors.primaryContainer,
-                    contentColor = colors.onPrimaryContainer
+                    color = colors.surface,
+                    border = BorderStroke(1.dp, colors.outlineVariant)
                 ) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         if (pending == null) {
-                            Text("Total estimado", style = MaterialTheme.typography.labelLarge)
-                            Text(onlinePrice(review.total), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold)
+                            Text("Total estimado", style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
+                            Text(
+                                onlinePrice(review.total),
+                                style = MaterialTheme.typography.headlineMedium,
+                                color = colors.primary,
+                                fontWeight = FontWeight.Bold
+                            )
                         } else {
                             Text("Compra por verificar", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                         }
@@ -130,7 +142,7 @@ internal fun OnlineCartScreen(
                                 guest -> "Inicia sesión o crea tu perfil para finalizar la compra."
                                 else -> "Revisa tus repuestos y la forma de pago antes de confirmar."
                             },
-                            color = if (pending == null && restriction != null) colors.error else colors.onPrimaryContainer,
+                            color = if (pending == null && restriction != null) colors.error else colors.onSurfaceVariant,
                             style = MaterialTheme.typography.bodySmall
                         )
                         Button(
@@ -166,16 +178,16 @@ private fun OnlineCartLine(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
         color = colors.surface,
-        border = BorderStroke(1.dp, colors.outline)
+        border = BorderStroke(1.dp, colors.outlineVariant)
     ) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 OnlineProductPhoto(vm, product?.displayPhotoUrl, Modifier.size(68.dp))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text(label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     if (verifyingPurchase) {
                         Text(
                             if (quantity == 1) "1 unidad en la compra" else "$quantity unidades en la compra",
@@ -188,30 +200,37 @@ private fun OnlineCartLine(
                             color = if (catalogLoaded) colors.error else colors.onSurfaceVariant
                         )
                     } else {
-                        Text(onlinePrice(product.currentPriceCop), style = MaterialTheme.typography.titleMedium, color = colors.primary)
                         Text(
-                            when {
-                                product.stock == 0 -> "Agotado"
-                                quantity > product.stock -> "Solo hay ${product.stock} disponibles."
-                                product.stock == 1 -> "1 disponible"
-                                else -> "${product.stock} disponibles"
-                            },
-                            color = if (quantity > product.stock) colors.error else colors.onSurfaceVariant,
-                            style = MaterialTheme.typography.bodySmall
+                            onlinePrice(product.currentPriceCop),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = colors.primary,
+                            fontWeight = FontWeight.Bold
                         )
+                        when {
+                            product.stock == 0 -> EdMotorStatus("Agotado", EdMotorStatusTone.ERROR)
+                            quantity > product.stock ->
+                                EdMotorStatus("Solo hay ${product.stock} disponibles.", EdMotorStatusTone.WARNING)
+                            else -> Text(
+                                if (product.stock == 1) "1 disponible" else "${product.stock} disponibles",
+                                color = colors.onSurfaceVariant,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
                     }
                 }
             }
             if (!verifyingPurchase) {
                 FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically
                 ) {
                     Surface(
                         shape = MaterialTheme.shapes.medium,
                         color = colors.surfaceContainerHigh,
-                        contentColor = colors.onSurface
+                        contentColor = colors.onSurface,
+                        border = BorderStroke(1.dp, colors.outlineVariant)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             IconButton(enabled = enabled && quantity > 0, onClick = { onChange(quantity - 1) }) {
@@ -277,13 +296,19 @@ internal fun OnlineOrdersScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item(key = "title") {
-            OnlineSectionTitle(if (workshop) "Pedidos del taller" else "Mis pedidos", Icons.Outlined.ReceiptLong)
+            OnlineSectionTitle(if (workshop) "Pedidos del taller" else "Mis pedidos", Icons.AutoMirrored.Outlined.ReceiptLong)
         }
         if (orders.isEmpty() && state.syncStatus(OnlineResource.ORDERS).waitingForFirstData) {
             item(key = "loading") { LinearProgressIndicator(Modifier.fillMaxWidth()) }
         }
         if (state.syncStatus(OnlineResource.ORDERS).loaded && orders.isEmpty()) {
-            item(key = "empty") { OnlineListNote("Todavía no hay pedidos registrados.") }
+            item(key = "empty") {
+                OrdersEmptyState(
+                    title = "Todavía no hay pedidos registrados",
+                    description = null,
+                    icon = Icons.AutoMirrored.Outlined.ReceiptLong
+                )
+            }
         }
         items(orders, key = { it.id }) { order ->
             OnlineOrderCard(
@@ -342,47 +367,46 @@ private fun OnlineOrderCard(
     }
     val pickup = order.paysOnPickup
     var confirmingCancellation by remember(order.id) { mutableStateOf(false) }
-    val (status, background, textColor) = when (order.status) {
-        OrderStatus.PENDING -> Triple(if (pickup) "Por preparar" else "Pendiente", colors.secondaryContainer, colors.onSecondaryContainer)
-        OrderStatus.CONFIRMED -> Triple(if (pickup) "Listo para recoger" else "Confirmado", colors.primaryContainer, colors.onPrimaryContainer)
-        OrderStatus.REJECTED -> Triple(if (pickup) "Cancelado" else "Rechazado", colors.errorContainer, colors.onErrorContainer)
-        OrderStatus.COMPLETED -> Triple("Pagado y entregado", colors.primaryContainer, colors.onPrimaryContainer)
-        else -> Triple(order.status, colors.surfaceVariant, colors.onSurfaceVariant)
+    val (status, statusTone) = when (order.status) {
+        OrderStatus.PENDING -> (if (pickup) "Por preparar" else "Pendiente") to EdMotorStatusTone.WARNING
+        OrderStatus.CONFIRMED -> (if (pickup) "Listo para recoger" else "Confirmado") to EdMotorStatusTone.INFO
+        OrderStatus.REJECTED -> (if (pickup) "Cancelado" else "Rechazado") to EdMotorStatusTone.ERROR
+        OrderStatus.COMPLETED -> "Pagado y entregado" to EdMotorStatusTone.SUCCESS
+        else -> order.status to EdMotorStatusTone.NEUTRAL
     }
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
         color = colors.surface,
-        border = BorderStroke(1.dp, colors.outline)
+        border = BorderStroke(1.dp, colors.outlineVariant)
     ) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                itemVerticalAlignment = Alignment.CenterVertically
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("Pedido #${order.id}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Text(date, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-                }
-                Surface(
-                    shape = MaterialTheme.shapes.small,
-                    color = background,
-                    contentColor = textColor
-                ) {
-                    Text(status, Modifier.padding(horizontal = 9.dp, vertical = 5.dp), style = MaterialTheme.typography.labelMedium)
-                }
+                Text("Pedido #${order.id}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                EdMotorStatus(status, statusTone)
             }
-            if (workshop) Text("Cliente: ${order.clientName}", style = MaterialTheme.typography.labelLarge)
+            Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.AccessTime, contentDescription = null, modifier = Modifier.size(17.dp), tint = colors.primary)
+                Text(date, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+            }
+            if (workshop) Text("Cliente · ${order.clientName}", style = MaterialTheme.typography.bodyMedium)
             if (pickup && (order.status == OrderStatus.PENDING || order.status == OrderStatus.CONFIRMED)) {
-                Text("Pago al recoger en el taller", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Outlined.Storefront, contentDescription = null, modifier = Modifier.size(17.dp), tint = colors.primary)
+                    Text("Pago al recoger en el taller", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                }
             }
             HorizontalDivider(color = colors.outlineVariant)
             order.items.forEach { item ->
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(item.productName, fontWeight = FontWeight.Medium)
+                        Text(item.productName, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                         Text(
                             "${item.quantity} × ${onlinePrice(item.unitPriceCop)}",
                             style = MaterialTheme.typography.bodySmall,
@@ -396,7 +420,10 @@ private fun OnlineOrderCard(
                             }
                         }
                     }
-                    Text(onlinePrice(item.unitPriceCop.toBigInteger() * item.quantity.toBigInteger()))
+                    Text(
+                        onlinePrice(item.unitPriceCop.toBigInteger() * item.quantity.toBigInteger()),
+                        style = MaterialTheme.typography.labelLarge
+                    )
                 }
             }
             Surface(
@@ -410,22 +437,28 @@ private fun OnlineOrderCard(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text("Total", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
-                    Text(onlinePrice(order.totalCop), style = MaterialTheme.typography.titleMedium, color = colors.primary)
+                    Text(
+                        onlinePrice(order.totalCop),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = colors.primary,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
             if (workshop && order.status == OrderStatus.PENDING) {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Button(onClick = onAccept, enabled = !busy) {
+                    Button(onClick = onAccept, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
                         Icon(Icons.Outlined.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(5.dp))
                         Text(if (pickup) "Marcar listo para recoger" else "Aceptar pedido")
                     }
-                    OutlinedButton(
+                    TextButton(
                         onClick = { if (pickup) confirmingCancellation = true else onReject() },
-                        enabled = !busy
+                        enabled = !busy,
+                        modifier = Modifier.align(Alignment.CenterHorizontally)
                     ) {
                         Icon(Icons.Outlined.Close, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(5.dp))
@@ -456,5 +489,45 @@ private fun OnlineOrderCard(
             },
             dismissButton = { TextButton(onClick = { confirmingCancellation = false }) { Text("Volver") } }
         )
+    }
+}
+
+@Composable
+private fun OrdersEmptyState(
+    title: String,
+    description: String?,
+    icon: ImageVector,
+    action: (@Composable () -> Unit)? = null
+) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        color = colors.surface,
+        border = BorderStroke(1.dp, colors.outlineVariant)
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 26.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Surface(
+                shape = MaterialTheme.shapes.medium,
+                color = colors.primaryContainer,
+                contentColor = colors.onPrimaryContainer
+            ) {
+                Icon(icon, contentDescription = null, modifier = Modifier.padding(12.dp).size(25.dp))
+            }
+            Text(title, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
+            if (description != null) {
+                Text(
+                    description,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.onSurfaceVariant,
+                    textAlign = TextAlign.Center
+                )
+            }
+            action?.invoke()
+        }
     }
 }

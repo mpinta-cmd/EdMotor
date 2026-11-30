@@ -3,20 +3,21 @@ package com.example.edmotor.online
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.filled.Place
-import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -87,12 +88,13 @@ internal fun OnlineWorkshopMapPreview(
     }
 
     Box(
-        modifier.fillMaxWidth().height(166.dp)
+        modifier.fillMaxWidth().height(176.dp)
             .onGloballyPositioned {
                 val bounds = it.boundsInWindow()
                 visible = bounds != Rect.Zero && bounds.height >= 64f && bounds.width > 0f
             }
-            .clip(MaterialTheme.shapes.large)
+            .clip(MaterialTheme.shapes.medium)
+            .border(1.dp, colors.outlineVariant, MaterialTheme.shapes.medium)
             .background(colors.surfaceContainerHighest)
             .clickable(
                 onClickLabel = "Abrir ubicación en Google Maps",
@@ -114,31 +116,36 @@ internal fun OnlineWorkshopMapPreview(
                 modifier = Modifier.align(Alignment.Center).offset(y = (-14).dp).size(43.dp),
                 tint = Color(0xFFE44638)
             )
-            if (current?.approximate == true) {
+            Row(
+                modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box(Modifier.weight(1f)) {
+                    if (current?.approximate == true) {
+                        Surface(
+                            shape = MaterialTheme.shapes.small,
+                            color = colors.surface.copy(alpha = 0.96f),
+                            contentColor = colors.onSurface
+                        ) {
+                            Text(
+                                "Ubicación aproximada",
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        }
+                    }
+                }
                 Surface(
-                    modifier = Modifier.align(Alignment.TopStart).padding(10.dp),
-                    shape = RoundedCornerShape(12.dp),
+                    shape = MaterialTheme.shapes.small,
                     color = colors.surface.copy(alpha = 0.96f),
                     contentColor = colors.onSurface
                 ) {
-                    Text(
-                        "Ubicación aproximada",
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                        style = MaterialTheme.typography.labelMedium
+                    Icon(
+                        Icons.AutoMirrored.Outlined.OpenInNew,
+                        contentDescription = null,
+                        modifier = Modifier.padding(8.dp).size(18.dp)
                     )
                 }
-            }
-            Surface(
-                modifier = Modifier.align(Alignment.TopEnd).padding(10.dp),
-                shape = RoundedCornerShape(12.dp),
-                color = colors.surface.copy(alpha = 0.96f),
-                contentColor = colors.onSurface
-            ) {
-                Icon(
-                    Icons.Outlined.OpenInNew,
-                    contentDescription = null,
-                    modifier = Modifier.padding(8.dp).size(18.dp)
-                )
             }
             Text(
                 "© OpenStreetMap contributors",

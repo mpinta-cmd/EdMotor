@@ -3,18 +3,21 @@ package com.example.edmotor.online
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Payments
-import androidx.compose.material.icons.outlined.ReceiptLong
+import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.ShoppingCartCheckout
 import androidx.compose.material.icons.outlined.Storefront
 import androidx.compose.material3.Button
@@ -24,12 +27,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -88,92 +93,103 @@ internal fun OnlineCheckoutScreen(
     val expectedTotal = if (pending == null) review.totalCop else pending.expectedTotalCop
     val checkoutForPickup = pending == null || pending.expectedTotalCop != null
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        item(key = "title") {
-            OnlineSectionTitle(
-                "Finalizar compra",
-                Icons.Outlined.ShoppingCartCheckout
-            )
-        }
-        if (state.user?.role != UserRole.CLIENT.name || cart.isEmpty()) {
-            item(key = "empty") {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    val message = if (cart.isEmpty()) "Tu carrito está vacío." else "Entra con tu cuenta de cliente para continuar."
-                    OnlineListNote(message)
-                    OutlinedButton(onClick = onBackToCart, modifier = Modifier.fillMaxWidth()) {
-                        Text("Volver al carrito")
+    val canReview = state.user?.role == UserRole.CLIENT.name && cart.isNotEmpty()
+
+    Column(Modifier.fillMaxSize()) {
+        LazyColumn(
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            item(key = "title") {
+                OnlineSectionTitle("Finalizar compra", Icons.Outlined.ShoppingCartCheckout)
+            }
+            if (!canReview) {
+                item(key = "empty") {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        val message = if (cart.isEmpty()) "Tu carrito está vacío." else "Entra con tu cuenta de cliente para continuar."
+                        OnlineListNote(message)
+                        OutlinedButton(onClick = onBackToCart, modifier = Modifier.fillMaxWidth()) {
+                            Text("Volver al carrito")
+                        }
+                    }
+                }
+                return@LazyColumn
+            }
+            if (pending != null) {
+                item(key = "pending") {
+                    OnlineListNote("Estamos verificando tu compra. Puedes reintentar la confirmación con los mismos repuestos.")
+                }
+            }
+            if (checkoutForPickup) {
+                item(key = "pickup") {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = MaterialTheme.shapes.large,
+                        color = colors.surface,
+                        border = BorderStroke(1.dp, colors.outlineVariant)
+                    ) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            CheckoutDetail(Icons.Outlined.Storefront, "Entrega", "Recoger en el taller")
+                            HorizontalDivider(color = colors.outlineVariant)
+                            CheckoutDetail(Icons.Outlined.Payments, "Forma de pago", "Pagar al recoger")
+                        }
                     }
                 }
             }
-            return@LazyColumn
-        }
-        if (pending != null) {
-            item(key = "pending") {
-                OnlineListNote("Estamos verificando tu compra. Puedes reintentar la confirmación con los mismos repuestos.")
+            item(key = "summary") {
+                Text(
+                    "Resumen de compra",
+                    modifier = Modifier.padding(top = 6.dp).semantics { heading() },
+                    style = MaterialTheme.typography.titleMedium
+                )
+            }
+            items(cart.entries.toList(), key = { it.key }) { (id, quantity) ->
+                val product = productsById[id]
+                val unitPrice = product?.currentPriceCop?.takeIf { pending == null && it > 0 }
+                CheckoutProductLine(product?.name ?: "Repuesto #$id", quantity, unitPrice)
             }
         }
-        item(key = "summary") {
-            Text(
-                "Resumen de compra",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold
-            )
-        }
-        items(cart.entries.toList(), key = { it.key }) { (id, quantity) ->
-            val product = productsById[id]
-            val unitPrice = product?.currentPriceCop?.takeIf { pending == null && it > 0 }
-            CheckoutProductLine(product?.name ?: "Repuesto #$id", quantity, unitPrice)
-        }
-        if (checkoutForPickup) {
-            item(key = "pickup") {
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = MaterialTheme.shapes.large,
-                    color = colors.surface,
-                    border = BorderStroke(1.dp, colors.outlineVariant)
-                ) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        CheckoutDetail(Icons.Outlined.Storefront, "Entrega", "Recoger en el taller")
-                        HorizontalDivider(color = colors.outlineVariant)
-                        CheckoutDetail(Icons.Outlined.Payments, "Forma de pago", "Pagar al recoger")
-                    }
-                }
-            }
-        }
-        item(key = "actions") {
+        if (canReview) {
+            HorizontalDivider(color = colors.outlineVariant)
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = MaterialTheme.shapes.large,
-                color = colors.primaryContainer,
-                contentColor = colors.onPrimaryContainer
+                color = colors.surface
             ) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     if (expectedTotal != null) {
-                        Text(
-                            if (pending == null) "Total a pagar al recoger" else "Total por confirmar",
-                            style = MaterialTheme.typography.labelLarge
-                        )
-                        Text(
-                            onlinePrice(expectedTotal),
-                            style = MaterialTheme.typography.headlineMedium,
-                            fontWeight = FontWeight.ExtraBold
-                        )
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                if (pending == null) "Total a pagar al recoger" else "Total por confirmar",
+                                modifier = Modifier.align(Alignment.CenterVertically).padding(end = 8.dp),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = colors.onSurfaceVariant
+                            )
+                            Text(
+                                onlinePrice(expectedTotal),
+                                modifier = Modifier.align(Alignment.CenterVertically),
+                                style = MaterialTheme.typography.titleLarge
+                            )
+                        }
                     }
                     restriction?.let { message ->
                         Text(
                             message,
                             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                            color = colors.onPrimaryContainer
+                            color = colors.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodySmall
                         )
                     }
                     Button(
                         onClick = { onConfirmPurchase(cart, expectedTotal, pending?.requestId) },
                         enabled = !state.busy && (pending != null || (restriction == null && expectedTotal != null)),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                     ) {
                         Text(
                             when {
@@ -183,7 +199,7 @@ internal fun OnlineCheckoutScreen(
                             }
                         )
                     }
-                    OutlinedButton(
+                    TextButton(
                         onClick = onBackToCart,
                         enabled = !state.busy,
                         modifier = Modifier.fillMaxWidth()
@@ -231,7 +247,7 @@ internal fun OnlinePurchaseReceipt(
                 border = BorderStroke(1.dp, colors.outlineVariant)
             ) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    CheckoutDetail(Icons.Outlined.ReceiptLong, "Pedido registrado", "Pedido #${order.id}")
+                    CheckoutDetail(Icons.AutoMirrored.Outlined.ReceiptLong, "Pedido registrado", "Pedido #${order.id}")
                     if (order.paysOnPickup && !cancelled) {
                         CheckoutDetail(
                             Icons.Outlined.Payments,
@@ -271,7 +287,11 @@ private fun CheckoutProductLine(name: String, quantity: Int, unitPrice: Long?) {
         color = colors.surface,
         border = BorderStroke(1.dp, colors.outlineVariant)
     ) {
-        Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(
+            Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(name, style = MaterialTheme.typography.titleSmall)
                 Text(
@@ -284,7 +304,8 @@ private fun CheckoutProductLine(name: String, quantity: Int, unitPrice: Long?) {
             if (unitPrice != null) {
                 Text(
                     onlinePrice(unitPrice.toBigInteger() * quantity.toBigInteger()),
-                    style = MaterialTheme.typography.titleSmall
+                    style = MaterialTheme.typography.titleSmall,
+                    color = colors.primary
                 )
             }
         }
@@ -303,7 +324,7 @@ private fun CheckoutDetail(icon: ImageVector, label: String, value: String) {
             color = colors.primaryContainer,
             contentColor = colors.onPrimaryContainer
         ) {
-            Icon(icon, contentDescription = null, modifier = Modifier.padding(9.dp))
+            Icon(icon, contentDescription = null, modifier = Modifier.padding(9.dp).size(20.dp))
         }
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(label, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)

@@ -1,8 +1,8 @@
 package com.example.edmotor.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,7 +14,6 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.DirectionsCar
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -33,31 +32,26 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.edmotor.R
 import com.example.edmotor.ui.theme.AppThemeMode
-import com.example.edmotor.ui.theme.EdMotorHeroAmber
 import com.example.edmotor.ui.theme.EdMotorHeroNavy
 
 @Composable
 internal fun EdMotorMark(size: Dp = 40.dp) {
-    Box(
-        modifier = Modifier
-            .size(size)
-            .clip(RoundedCornerShape(size * 0.3f))
-            .background(EdMotorHeroAmber),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(
-            Icons.Outlined.DirectionsCar,
-            contentDescription = null,
-            modifier = Modifier.size(size * 0.58f),
-            tint = EdMotorHeroNavy
-        )
-    }
+    val shape = RoundedCornerShape(size * 0.26f)
+    Image(
+        painter = painterResource(R.mipmap.ic_launcher_foreground),
+        contentDescription = null,
+        modifier = Modifier.size(size).clip(shape).background(EdMotorHeroNavy)
+            .graphicsLayer(scaleX = 1.38f, scaleY = 1.38f)
+    )
 }
 
 @Composable

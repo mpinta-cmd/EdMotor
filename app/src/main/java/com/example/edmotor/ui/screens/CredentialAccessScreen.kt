@@ -2,7 +2,6 @@ package com.example.edmotor.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -15,12 +14,15 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -35,10 +37,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusDirection
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
@@ -54,7 +53,6 @@ import androidx.compose.ui.unit.dp
 import com.example.edmotor.session.DemoOwnerProfile
 import com.example.edmotor.session.LocalCredentialValidation
 import com.example.edmotor.ui.components.EdMotorMark
-import com.example.edmotor.ui.theme.EdMotorHeroNavy
 
 private enum class CredentialMode {
     SIGN_IN,
@@ -158,24 +156,21 @@ fun CredentialAccessScreen(
                 .verticalScroll(scrollState)
                 .padding(horizontal = 22.dp, vertical = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically)
+            verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically)
         ) {
             Row(
                 modifier = Modifier
                     .widthIn(max = 448.dp)
                     .fillMaxWidth()
-                    .clip(MaterialTheme.shapes.extraLarge)
-                    .background(Brush.horizontalGradient(listOf(EdMotorHeroNavy, Color(0xFF214268))))
-                    .padding(horizontal = 20.dp, vertical = 22.dp),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                EdMotorMark(size = 48.dp)
+                EdMotorMark(size = 44.dp)
                 Text(
                     if (isOnlineMode) "EdMotor Automotriz" else "EdMotor Tecnológica",
                     modifier = Modifier.weight(1f).semantics { heading() },
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = Color.White
+                    style = MaterialTheme.typography.headlineSmall
                 )
             }
             Surface(
@@ -185,7 +180,7 @@ fun CredentialAccessScreen(
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
             ) {
                 Column(
-                    modifier = Modifier.padding(24.dp),
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 22.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     Text(
@@ -195,31 +190,40 @@ fun CredentialAccessScreen(
                             CredentialMode.SETUP_OWNER -> "Configura la cuenta del dueño"
                         },
                         modifier = Modifier.semantics { heading() },
-                        style = MaterialTheme.typography.titleLarge
+                        style = MaterialTheme.typography.headlineSmall
                     )
-                    Text(
-                        when {
-                            !accessReason.isNullOrBlank() -> accessReason
-                            isOnlineMode -> "Entra con tu cuenta de EdMotor desde cualquiera de tus celulares."
-                            mode == CredentialMode.SETUP_OWNER ->
-                                "La cuenta de EdMotor permite administrar el inventario, los pedidos y el mantenimiento."
-                            !isPrivateMode && mode == CredentialMode.REGISTER_CLIENT ->
-                                "Tus datos de acceso se guardan en este dispositivo. Las citas en línea usan un identificador generado."
-                            else -> "Las cuentas se guardan en este dispositivo."
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    val explanation = when {
+                        !accessReason.isNullOrBlank() -> accessReason
+                        isOnlineMode -> null
+                        mode == CredentialMode.SETUP_OWNER ->
+                            "La cuenta de EdMotor permite administrar el inventario, los pedidos y el mantenimiento."
+                        !isPrivateMode && mode == CredentialMode.REGISTER_CLIENT ->
+                            "Tus datos de acceso se guardan en este dispositivo. Las citas en línea usan un identificador generado."
+                        else -> "Las cuentas se guardan en este dispositivo."
+                    }
+                    if (explanation != null) {
+                        Text(
+                            explanation,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                     val status = validationMessage ?: message
                     if (!status.isNullOrBlank()) {
-                        Text(
-                            status,
-                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                            color = if (isError || validationMessage != null) {
-                                MaterialTheme.colorScheme.error
-                            } else MaterialTheme.colorScheme.onSurface,
-                            style = MaterialTheme.typography.bodyMedium
-                        )
+                        val colors = MaterialTheme.colorScheme
+                        val failed = isError || validationMessage != null
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = MaterialTheme.shapes.small,
+                            color = if (failed) colors.errorContainer else colors.surfaceContainer,
+                            contentColor = if (failed) colors.onErrorContainer else colors.onSurface
+                        ) {
+                            Text(
+                                status,
+                                modifier = Modifier.padding(12.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                        }
                     }
                     if (canRetry) {
                         TextButton(onClick = onRetry, enabled = !isSubmitting) { Text("Reintentar") }
@@ -250,11 +254,13 @@ fun CredentialAccessScreen(
                             clearFeedback()
                         },
                         label = { Text("Nombre de usuario") },
+                        leadingIcon = { Icon(Icons.Outlined.Person, contentDescription = null) },
                         supportingText = if (mode != CredentialMode.SIGN_IN && !usesFixedOwnerUsername) {
                             { Text("Usa de 3 a 20 minúsculas, números o guiones bajos.") }
                         } else null,
                         modifier = Modifier.fillMaxWidth(),
                         enabled = canEdit,
+                        shape = MaterialTheme.shapes.medium,
                         readOnly = usesFixedOwnerUsername,
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Next),
@@ -267,11 +273,13 @@ fun CredentialAccessScreen(
                             clearFeedback()
                         },
                         label = { Text("Contraseña") },
+                        leadingIcon = { Icon(Icons.Outlined.Lock, contentDescription = null) },
                         supportingText = if (mode != CredentialMode.SIGN_IN) {
                             { Text("Usa al menos 8 caracteres.") }
                         } else null,
                         modifier = Modifier.fillMaxWidth().semantics { password() },
                         enabled = canEdit,
+                        shape = MaterialTheme.shapes.medium,
                         singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
@@ -281,7 +289,7 @@ fun CredentialAccessScreen(
                         onClick = ::submit,
                         enabled = canSubmit,
                         modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
-                        shape = RoundedCornerShape(15.dp)
+                        shape = MaterialTheme.shapes.medium
                     ) {
                         if (isSubmitting) {
                             CircularProgressIndicator(

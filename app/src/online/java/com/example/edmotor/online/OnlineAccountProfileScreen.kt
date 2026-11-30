@@ -1,6 +1,7 @@
 package com.example.edmotor.online
 
 import android.graphics.BitmapFactory
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -8,7 +9,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
@@ -21,6 +25,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.CalendarToday
@@ -38,6 +43,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DisplayMode
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
@@ -109,7 +115,7 @@ internal fun OnlineAccountProfileScreen(
     Box(Modifier.fillMaxSize().imePadding(), contentAlignment = Alignment.TopCenter) {
         Column(
             Modifier.widthIn(max = 560.dp).fillMaxSize().verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 18.dp),
+                .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             if (user == null) {
@@ -154,8 +160,14 @@ internal fun OnlineAccountProfileScreen(
                 )
             }
 
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
-                Column(Modifier.padding(vertical = 4.dp)) {
+            val colors = MaterialTheme.colorScheme
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = MaterialTheme.shapes.large,
+                color = colors.surfaceContainerLow,
+                border = BorderStroke(1.dp, colors.outlineVariant)
+            ) {
+                Column(Modifier.padding(4.dp)) {
                     onGarage?.let { ProfileAction("Mi Garaje", Icons.Outlined.DirectionsCar, it) }
                     onOrders?.let { ProfileAction("Mis pedidos", Icons.Outlined.ShoppingBag, it) }
                     ProfileAction("Notificaciones", Icons.Outlined.Notifications, onNotifications)
@@ -163,7 +175,16 @@ internal fun OnlineAccountProfileScreen(
                         ProfileAction("Huella para Inventario", Icons.Outlined.Fingerprint, it)
                     }
                     onRefresh?.let { ProfileAction("Actualizar datos", Icons.Outlined.Refresh, it) }
-                    onSignOut?.let {
+                }
+            }
+            onSignOut?.let {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.large,
+                    color = colors.surfaceContainerLow,
+                    border = BorderStroke(1.dp, colors.outlineVariant)
+                ) {
+                    Column(Modifier.padding(4.dp)) {
                         ProfileAction("Cerrar sesión", Icons.AutoMirrored.Outlined.Logout, it, destructive = true)
                     }
                 }
@@ -175,9 +196,14 @@ internal fun OnlineAccountProfileScreen(
 @Composable
 private fun GuestProfileCard(onSignIn: () -> Unit, onRegister: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    Card(colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow)) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.extraLarge,
+        colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow),
+        border = BorderStroke(1.dp, colors.outlineVariant)
+    ) {
         Column(
-            Modifier.fillMaxWidth().padding(24.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 28.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -186,16 +212,30 @@ private fun GuestProfileCard(onSignIn: () -> Unit, onRegister: () -> Unit) {
                     Icon(Icons.Outlined.AccountCircle, contentDescription = null, modifier = Modifier.size(40.dp))
                 }
             }
-            Text("Tu cuenta en EdMotor", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+            Text(
+                "Tu cuenta en EdMotor",
+                Modifier.semantics { heading() },
+                style = MaterialTheme.typography.headlineSmall,
+                textAlign = TextAlign.Center
+            )
             Text(
                 "Guarda tus vehículos, consulta tus compras y gestiona tus citas desde tu perfil.",
                 color = colors.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium,
                 textAlign = TextAlign.Center
             )
-            Button(onClick = onSignIn, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+            Button(
+                onClick = onSignIn,
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp).defaultMinSize(minHeight = 48.dp),
+                shape = MaterialTheme.shapes.medium
+            ) {
                 Text("Iniciar sesión")
             }
-            OutlinedButton(onClick = onRegister, modifier = Modifier.fillMaxWidth()) { Text("Crear perfil") }
+            OutlinedButton(
+                onClick = onRegister,
+                modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
+                shape = MaterialTheme.shapes.medium
+            ) { Text("Crear perfil") }
         }
     }
 }
@@ -234,33 +274,63 @@ private fun AccountProfileHero(
                 )
             }
         }
-        OutlinedButton(onClick = onChoosePhoto, enabled = profile.data != null && !profile.saving) {
-            Icon(Icons.Outlined.PhotoCamera, contentDescription = null, modifier = Modifier.size(18.dp))
-            Text(
-                if (profile.data?.avatarVersion == null) "Elegir foto de perfil" else "Cambiar foto de perfil",
-                Modifier.padding(start = 8.dp)
-            )
-        }
-        if (profile.data?.avatarVersion != null) {
-            TextButton(onClick = onRemovePhoto, enabled = !profile.saving) { Text("Quitar foto") }
-        }
+        val hasPhoto = profile.data?.avatarVersion != null
+        val canChooseImage = profile.data != null && !profile.saving
+        ProfileImageActions(
+            icon = Icons.Outlined.PhotoCamera,
+            chooseLabel = if (hasPhoto) "Cambiar foto de perfil" else "Elegir foto de perfil",
+            chooseEnabled = canChooseImage,
+            onChoose = onChoosePhoto,
+            removeLabel = "Quitar foto",
+            removeEnabled = !profile.saving,
+            onRemove = onRemovePhoto.takeIf { hasPhoto }
+        )
         if (isWorkshop && onChooseCover != null) {
-            OutlinedButton(onClick = onChooseCover, enabled = profile.data != null && !profile.saving) {
-                Icon(Icons.Outlined.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
-                Text(
-                    if (profile.data?.coverVersion == null) "Elegir portada" else "Cambiar portada",
-                    Modifier.padding(start = 8.dp)
-                )
-            }
-            if (profile.data?.coverVersion != null && onRemoveCover != null) {
-                TextButton(onClick = onRemoveCover, enabled = !profile.saving) { Text("Quitar portada") }
-            }
+            val hasCover = profile.data?.coverVersion != null
+            ProfileImageActions(
+                icon = Icons.Outlined.PhotoLibrary,
+                chooseLabel = if (hasCover) "Cambiar portada" else "Elegir portada",
+                chooseEnabled = canChooseImage,
+                onChoose = onChooseCover,
+                removeLabel = "Quitar portada",
+                removeEnabled = !profile.saving,
+                onRemove = onRemoveCover.takeIf { hasCover }
+            )
             Text(
                 "Puedes compartir tu foto y tu portada desde la ficha de EdMotor.",
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.onSurfaceVariant,
                 textAlign = TextAlign.Center
             )
+        }
+    }
+}
+
+@Composable
+private fun ProfileImageActions(
+    icon: ImageVector,
+    chooseLabel: String,
+    chooseEnabled: Boolean,
+    onChoose: () -> Unit,
+    removeLabel: String,
+    removeEnabled: Boolean,
+    onRemove: (() -> Unit)?
+) {
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)
+    ) {
+        OutlinedButton(
+            onClick = onChoose,
+            enabled = chooseEnabled,
+            shape = MaterialTheme.shapes.medium,
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+        ) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
+            Text(chooseLabel, Modifier.padding(start = 8.dp), textAlign = TextAlign.Center)
+        }
+        if (onRemove != null) {
+            TextButton(onClick = onRemove, enabled = removeEnabled) { Text(removeLabel) }
         }
     }
 }
@@ -355,9 +425,24 @@ private fun AccountProfileDetails(
     val colors = MaterialTheme.colorScheme
     val focusManager = LocalFocusManager.current
 
-    Card(colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow)) {
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Datos personales", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow),
+        border = BorderStroke(1.dp, colors.outlineVariant)
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                ProfileSectionIcon(Icons.Outlined.AccountCircle)
+                Text(
+                    "Datos personales",
+                    Modifier.semantics { heading() },
+                    style = MaterialTheme.typography.titleMedium
+                )
+            }
             ProfilePhoneField(
                 label = "Número de celular",
                 value = phone,
@@ -379,17 +464,24 @@ private fun AccountProfileDetails(
                 enabled = !saving,
                 hint = "Opcional"
             )
-            Text("Fecha de nacimiento", style = MaterialTheme.typography.labelLarge)
+            HorizontalDivider(color = colors.outlineVariant)
+            Text("Fecha de nacimiento", style = MaterialTheme.typography.titleSmall)
             OutlinedButton(
                 onClick = {
                     focusManager.clearFocus()
                     datePickerOpen = true
                 },
                 enabled = !saving,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
+                shape = MaterialTheme.shapes.medium
             ) {
                 Icon(Icons.Outlined.CalendarToday, contentDescription = null, modifier = Modifier.size(18.dp))
-                Text(displayedDate ?: "Elegir fecha", Modifier.padding(start = 8.dp))
+                Text(displayedDate ?: "Elegir fecha", Modifier.weight(1f).padding(start = 10.dp, end = 4.dp))
+                Icon(
+                    Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
             }
             if (birthday != null) {
                 TextButton(
@@ -413,7 +505,8 @@ private fun AccountProfileDetails(
                     onSaveDetails(phoneValue, alternatePhoneValue, birthday)
                 },
                 enabled = changed && phoneError == null && alternatePhoneError == null && !saving,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
+                shape = MaterialTheme.shapes.medium
             ) {
                 Text(if (saving && changed) "Guardando…" else "Guardar cambios")
             }
@@ -463,6 +556,7 @@ private fun ProfilePhoneField(
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
         singleLine = true,
         enabled = enabled,
+        shape = MaterialTheme.shapes.medium,
         modifier = Modifier.fillMaxWidth()
     )
 }
@@ -523,15 +617,38 @@ private fun formatBirthDate(date: Date): String =
 @Composable
 private fun ProfileAction(label: String, icon: ImageVector, onClick: () -> Unit, destructive: Boolean = false) {
     val colors = MaterialTheme.colorScheme
-    Surface(onClick = onClick) {
+    Surface(onClick = onClick, shape = MaterialTheme.shapes.medium, color = colors.surfaceContainerLow) {
         ListItem(
             headlineContent = { Text(label) },
-            leadingContent = { Icon(icon, contentDescription = null) },
+            leadingContent = { ProfileSectionIcon(icon, destructive) },
+            trailingContent = if (destructive) null else {
+                {
+                    Icon(
+                        Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            },
             colors = ListItemDefaults.colors(
                 containerColor = colors.surfaceContainerLow,
                 headlineColor = if (destructive) colors.error else colors.onSurface,
-                leadingIconColor = if (destructive) colors.error else colors.primary
+                trailingIconColor = colors.onSurfaceVariant
             )
         )
+    }
+}
+
+@Composable
+internal fun ProfileSectionIcon(icon: ImageVector, destructive: Boolean = false) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        shape = MaterialTheme.shapes.small,
+        color = if (destructive) colors.errorContainer else colors.primaryContainer,
+        contentColor = if (destructive) colors.onErrorContainer else colors.onPrimaryContainer
+    ) {
+        Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp))
+        }
     }
 }

@@ -7,13 +7,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
@@ -53,6 +53,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.edmotor.model.AppointmentStatus
 import com.example.edmotor.ui.components.EdMotorBottomSheet
@@ -149,7 +150,7 @@ internal fun OnlineGarageScreen(
         LazyColumn(
             modifier = Modifier.weight(1f).fillMaxWidth(),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             if (vehiclesSync.waitingForFirstData) {
                 item(key = "loading") { LinearProgressIndicator(Modifier.fillMaxWidth()) }
@@ -158,7 +159,7 @@ internal fun OnlineGarageScreen(
             if (message != null) {
                 item(key = "message") {
                     Surface(
-                        shape = RoundedCornerShape(14.dp),
+                        shape = MaterialTheme.shapes.medium,
                         color = if (message.isError) colors.errorContainer else colors.primaryContainer,
                         contentColor = if (message.isError) colors.onErrorContainer else colors.onPrimaryContainer
                     ) {
@@ -176,13 +177,13 @@ internal fun OnlineGarageScreen(
                 item(key = "pickup") {
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(20.dp),
-                        color = colors.secondaryContainer,
-                        contentColor = colors.onSecondaryContainer
+                        shape = MaterialTheme.shapes.large,
+                        color = colors.primaryContainer,
+                        contentColor = colors.onPrimaryContainer
                     ) {
-                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Outlined.CheckCircle, contentDescription = null, modifier = Modifier.size(22.dp))
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Outlined.CheckCircle, contentDescription = null, modifier = Modifier.size(24.dp))
                                 Text(
                                     "Listo para recoger",
                                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
@@ -190,8 +191,16 @@ internal fun OnlineGarageScreen(
                                     fontWeight = FontWeight.Bold
                                 )
                             }
-                            Text("${pickup.vehicleBrand} ${pickup.vehicleModel} · ${pickup.vehicleYear}")
-                            pickup.finishedAtMillis?.let { Text("Terminada el ${formatAppointmentDateTime(it, onlineWorkshopTimeZone)}") }
+                            Text(
+                                "${pickup.vehicleBrand} ${pickup.vehicleModel} · ${pickup.vehicleYear}",
+                                style = MaterialTheme.typography.titleSmall
+                            )
+                            pickup.finishedAtMillis?.let {
+                                Text(
+                                    "Terminada el ${formatAppointmentDateTime(it, onlineWorkshopTimeZone)}",
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Button(onClick = { onOpenAppointment(pickup) }) { Text("Ver cita") }
                                 TextButton(onClick = {
@@ -205,36 +214,59 @@ internal fun OnlineGarageScreen(
                 }
             }
             item(key = "controls") {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (!isWorkshop) {
                         Button(
                             onClick = {
                                 submittedVehicle = false
                                 showVehicleForm = true
                             },
-                            enabled = !state.busy
+                            enabled = !state.busy,
+                            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
+                            shape = MaterialTheme.shapes.medium
                         ) {
                             Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                             Text("Registrar mi vehículo", modifier = Modifier.padding(start = 6.dp))
                         }
                     }
-                    OutlinedButton(onClick = onOpenOrders) {
-                        Icon(Icons.Outlined.ShoppingBag, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Text(if (isWorkshop) "Pedidos" else "Mis compras", modifier = Modifier.padding(start = 6.dp))
-                    }
-                    TextButton(onClick = { vm.refresh() }, enabled = !state.busy) {
-                        Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Text("Actualizar", modifier = Modifier.padding(start = 6.dp))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = onOpenOrders, shape = MaterialTheme.shapes.medium) {
+                            Icon(Icons.Outlined.ShoppingBag, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Text(if (isWorkshop) "Pedidos" else "Mis compras", modifier = Modifier.padding(start = 6.dp))
+                        }
+                        TextButton(onClick = { vm.refresh() }, enabled = !state.busy) {
+                            Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Text("Actualizar", modifier = Modifier.padding(start = 6.dp))
+                        }
                     }
                 }
             }
             item(key = "heading") {
-                Text(
-                    if (isWorkshop) "Clientes y vehículos" else "Mis vehículos",
-                    modifier = Modifier.semantics { heading() },
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        if (isWorkshop) "Clientes y vehículos" else "Mis vehículos",
+                        modifier = Modifier.weight(1f).semantics { heading() },
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                    if (visibleVehicles.isNotEmpty()) {
+                        Surface(
+                            shape = MaterialTheme.shapes.small,
+                            color = colors.surfaceContainerHigh,
+                            contentColor = colors.onSurfaceVariant
+                        ) {
+                            Text(
+                                if (visibleVehicles.size == 1) "1 vehículo" else "${visibleVehicles.size} vehículos",
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        }
+                    }
+                }
             }
             if (visibleVehicles.isEmpty() && vehiclesSync.loaded) {
                 item(key = "empty") {
@@ -252,10 +284,10 @@ internal fun OnlineGarageScreen(
                     item(key = "client_${clientVehicle.clientId}") {
                         Text(
                             clientVehicle.clientName.ifBlank { "Cliente" },
-                            modifier = Modifier.semantics { heading() },
+                            modifier = Modifier.padding(top = 4.dp).semantics { heading() },
                             style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = colors.primary
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.onSurface
                         )
                     }
                     items(vehicles, key = { it.id }) { vehicle ->
@@ -354,15 +386,20 @@ private fun OnlineVehicleCard(
     val colors = MaterialTheme.colorScheme
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        border = BorderStroke(1.dp, colors.outline),
+        shape = MaterialTheme.shapes.large,
+        border = BorderStroke(1.dp, colors.outlineVariant),
         color = colors.surface
     ) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 GarageIconTile(Icons.Outlined.DirectionsCar)
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("${vehicle.brand} ${vehicle.model}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        "${vehicle.brand} ${vehicle.model}",
+                        modifier = Modifier.semantics { heading() },
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
                     Text(
                         listOf(vehicle.year.toString(), vehicle.plate).filter { it.isNotBlank() }.joinToString(" · "),
                         style = MaterialTheme.typography.bodyMedium,
@@ -372,13 +409,17 @@ private fun OnlineVehicleCard(
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (onRegisterMaintenance != null) {
-                    Button(onClick = onRegisterMaintenance, enabled = registerEnabled) {
-                        Text("Registrar mantenimiento")
+                    Button(onClick = onRegisterMaintenance, enabled = registerEnabled, shape = MaterialTheme.shapes.medium) {
+                        Text("Registrar mantenimiento", textAlign = TextAlign.Center)
                     }
                 }
                 TextButton(onClick = onOpenHistory) {
                     Icon(Icons.Outlined.History, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Text("Abrir historial de mantenimiento", modifier = Modifier.padding(start = 6.dp))
+                    Text(
+                        "Abrir historial de mantenimiento",
+                        modifier = Modifier.padding(start = 6.dp),
+                        textAlign = TextAlign.Center
+                    )
                 }
             }
             mileage()
@@ -502,10 +543,11 @@ private fun VehicleHistoryDialog(
                     reports.forEach { report ->
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(14.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant
+                            shape = MaterialTheme.shapes.medium,
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                         ) {
-                            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text(
                                     formatAppointmentDateTime(report.performedAtMillis ?: report.createdAtMillis, onlineWorkshopTimeZone),
                                     style = MaterialTheme.typography.labelLarge,

@@ -1,12 +1,20 @@
 package com.example.edmotor.online
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.SecondaryTabRow
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -19,9 +27,11 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun OnlineProfileTabs(
     personalProfileRequest: Int,
@@ -45,14 +55,34 @@ internal fun OnlineProfileTabs(
         if (pager.settledPage == 1) onShowWorkshop()
     }
 
+    val colors = MaterialTheme.colorScheme
+    val tabShape = MaterialTheme.shapes.medium
     Column(Modifier.fillMaxSize()) {
-        SecondaryTabRow(selectedTabIndex = pager.currentPage) {
-            tabs.forEachIndexed { index, title ->
-                Tab(
-                    selected = pager.currentPage == index,
-                    onClick = { scope.launch { pager.animateScrollToPage(index) } },
-                    text = { Text(title) }
-                )
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Surface(
+                modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth()
+                    .padding(start = 16.dp, end = 16.dp, top = 8.dp),
+                shape = MaterialTheme.shapes.large,
+                color = colors.surfaceContainerLow,
+                border = BorderStroke(1.dp, colors.outlineVariant)
+            ) {
+                Row(
+                    modifier = Modifier.selectableGroup().padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    tabs.forEachIndexed { index, title ->
+                        val selected = pager.currentPage == index
+                        Tab(
+                            selected = selected,
+                            onClick = { scope.launch { pager.animateScrollToPage(index) } },
+                            modifier = Modifier.weight(1f).clip(tabShape)
+                                .background(if (selected) colors.primaryContainer else Color.Transparent),
+                            selectedContentColor = colors.onPrimaryContainer,
+                            unselectedContentColor = colors.onSurfaceVariant,
+                            text = { Text(title, style = MaterialTheme.typography.labelLarge) }
+                        )
+                    }
+                }
             }
         }
         HorizontalPager(

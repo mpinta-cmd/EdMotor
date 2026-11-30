@@ -15,6 +15,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -30,8 +31,10 @@ import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -39,6 +42,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -55,6 +59,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -70,6 +75,7 @@ import com.example.edmotor.mileage.MileageReminderNotifier
 import com.example.edmotor.model.appointmentDateUtcMillis
 import com.example.edmotor.navigation.Routes
 import com.example.edmotor.ui.components.EdMotorBottomBar
+import com.example.edmotor.ui.components.EdMotorMark
 import com.example.edmotor.ui.screens.CredentialAccessScreen
 import com.example.edmotor.ui.screens.DashboardEvidenceVehicle
 import com.example.edmotor.ui.screens.DashboardScreen
@@ -403,72 +409,104 @@ private fun OnlineWorkspace(
 
     Scaffold(
         topBar = {
-            if (!inProductDetail) TopAppBar(
-                navigationIcon = {
-                    if (activeRoute == Routes.ACCOUNT_PROFILE) {
-                        IconButton(onClick = { navigation = navigation.back() }) {
-                            Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Volver")
-                        }
-                    }
-                },
-                title = {
-                    Column {
-                        Text(
-                            if (activeRoute == Routes.ACCOUNT_PROFILE) "Perfil" else "EdMotor Automotriz",
-                            style = MaterialTheme.typography.titleMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        if (workshop && activeRoute != Routes.ACCOUNT_PROFILE) {
-                            Text(
-                                "Panel del taller",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                },
-                actions = {
-                    if (!workshop) {
-                        IconButton(onClick = ::returnToCart) {
-                            BadgedBox(badge = {
-                                if (cartCount > 0) Badge { Text(if (cartCount > 99) "99+" else cartCount.toString()) }
-                            }) {
-                                Icon(
-                                    Icons.Outlined.ShoppingCart,
-                                    when (cartCount) {
-                                        0L -> "Carrito"
-                                        1L -> "Carrito, 1 unidad"
-                                        else -> "Carrito, $cartCount unidades"
-                                    }
-                                )
-                            }
-                        }
-                    } else {
-                        IconButton(
-                            onClick = { if (statisticsVisible) vm.refreshStatistics() else vm.refresh() },
-                            enabled = !state.busy
-                        ) {
-                            Icon(Icons.Outlined.Refresh, if (statisticsVisible) "Actualizar estadísticas" else "Actualizar datos")
-                        }
-                    }
-                    if (activeRoute != Routes.ACCOUNT_PROFILE) {
-                        IconButton(
-                            onClick = {
-                                personalProfileRequest++
-                                openRoute(Routes.ACCOUNT_PROFILE)
-                            },
-                            modifier = Modifier.semantics { contentDescription = "Tu perfil" }
-                        ) {
-                            if (user == null) {
-                                Icon(Icons.Outlined.AccountCircle, contentDescription = null)
-                            } else {
-                                OnlineProfileAvatar(user.displayName, accountProfile.avatar, Modifier.size(32.dp))
-                            }
-                        }
-                    }
+            if (!inProductDetail) Column {
+                val inProfile = activeRoute == Routes.ACCOUNT_PROFILE
+                val colors = MaterialTheme.colorScheme
+                val type = MaterialTheme.typography
+                val titleHeight = with(LocalDensity.current) {
+                    type.titleLarge.lineHeight.toDp() +
+                        if (inProfile) 0.dp else type.labelSmall.lineHeight.toDp()
                 }
-            )
+                TopAppBar(
+                    expandedHeight = maxOf(60.dp, titleHeight + 12.dp),
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = colors.surface),
+                    navigationIcon = {
+                        if (inProfile) {
+                            IconButton(onClick = { navigation = navigation.back() }) {
+                                Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Volver")
+                            }
+                        }
+                    },
+                    title = {
+                        if (inProfile) {
+                            Text(
+                                "Perfil",
+                                modifier = Modifier.semantics { heading() },
+                                style = MaterialTheme.typography.titleLarge,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        } else {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(9.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                EdMotorMark(size = 34.dp)
+                                Column {
+                                    Text(
+                                        "EdMotor",
+                                        style = MaterialTheme.typography.titleLarge,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        if (workshop) "Panel del taller" else "Automotriz",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = colors.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    },
+                    actions = {
+                        if (!workshop) {
+                            IconButton(onClick = ::returnToCart) {
+                                BadgedBox(badge = {
+                                    if (cartCount > 0) Badge(
+                                        containerColor = colors.primary,
+                                        contentColor = colors.onPrimary
+                                    ) { Text(if (cartCount > 99) "99+" else cartCount.toString()) }
+                                }) {
+                                    Icon(
+                                        Icons.Outlined.ShoppingCart,
+                                        when (cartCount) {
+                                            0L -> "Carrito"
+                                            1L -> "Carrito, 1 unidad"
+                                            else -> "Carrito, $cartCount unidades"
+                                        }
+                                    )
+                                }
+                            }
+                        } else {
+                            IconButton(
+                                onClick = { if (statisticsVisible) vm.refreshStatistics() else vm.refresh() },
+                                enabled = !state.busy
+                            ) {
+                                Icon(Icons.Outlined.Refresh, if (statisticsVisible) "Actualizar estadísticas" else "Actualizar datos")
+                            }
+                        }
+                        if (!inProfile) {
+                            IconButton(
+                                onClick = {
+                                    personalProfileRequest++
+                                    openRoute(Routes.ACCOUNT_PROFILE)
+                                },
+                                modifier = Modifier.semantics { contentDescription = "Tu perfil" },
+                                colors = IconButtonDefaults.iconButtonColors(contentColor = colors.primary)
+                            ) {
+                                if (user == null) {
+                                    Icon(Icons.Outlined.AccountCircle, contentDescription = null)
+                                } else {
+                                    OnlineProfileAvatar(user.displayName, accountProfile.avatar, Modifier.size(32.dp))
+                                }
+                            }
+                        }
+                    }
+                )
+                HorizontalDivider(color = colors.outlineVariant)
+            }
         },
         bottomBar = {
             if (!inProductDetail) {
@@ -738,8 +776,8 @@ private fun OnlineWorkspace(
 private fun OnlineConnectionNotice(message: String, working: Boolean = false, onRetry: (() -> Unit)? = null) {
     Box(Modifier.fillMaxSize().padding(28.dp), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            if (working) CircularProgressIndicator()
-            Text(message, textAlign = TextAlign.Center)
+            if (working) CircularProgressIndicator(Modifier.size(30.dp), strokeWidth = 3.dp)
+            Text(message, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
             if (onRetry != null) TextButton(onClick = onRetry) { Text("Reintentar") }
         }
     }

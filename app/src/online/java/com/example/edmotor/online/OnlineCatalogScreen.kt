@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -52,9 +53,11 @@ import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.HideImage
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Remove
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -112,10 +115,12 @@ import com.example.edmotor.model.Category
 import com.example.edmotor.model.UserRole
 import com.example.edmotor.ui.components.CategoryBadge
 import com.example.edmotor.ui.components.EdMotorBottomSheet
+import com.example.edmotor.ui.components.EdMotorStatusTone
 import com.example.edmotor.ui.components.ProductImage
 import com.example.edmotor.ui.components.ProductImageChoice
 import com.example.edmotor.ui.components.ProductImagePicker
 import com.example.edmotor.ui.components.StockAdjustmentDialog
+import com.example.edmotor.ui.components.edMotorStatusColors
 import com.example.edmotor.ui.screens.CatalogCover
 import com.example.edmotor.ui.theme.EdMotorPhotoMatte
 import kotlinx.coroutines.Dispatchers
@@ -127,8 +132,8 @@ import java.text.NumberFormat
 import java.util.Locale
 
 private val localeColombia = Locale("es", "CO")
-private val catalogCardPadding = 10.dp
-private val customerCatalogPhotoHeight = 92.dp
+private val catalogCardPadding = 12.dp
+private val customerCatalogPhotoHeight = 104.dp
 
 internal val OnlineProduct.currentPriceCop: Long
     get() = promotionPriceCop?.takeIf { it in 1 until priceCop } ?: priceCop
@@ -312,8 +317,8 @@ internal fun OnlineCatalogScreen(
             onExpandedHeightChanged = { topBarHeight.intValue = it }
         ) {
             Column(
-                Modifier.fillMaxWidth().padding(top = if (workshop) 8.dp else 12.dp),
-                verticalArrangement = Arrangement.spacedBy(if (workshop) 4.dp else 10.dp)
+                Modifier.fillMaxWidth().padding(top = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(if (workshop) 6.dp else 9.dp)
             ) {
                 Box(Modifier.padding(horizontal = 16.dp)) {
                     OnlineVoiceSearchField(voiceSearch)
@@ -339,6 +344,7 @@ internal fun OnlineCatalogScreen(
                         onAvailableOnlyChange = { availableOnly = it }
                     )
                 }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             }
         }
         LazyVerticalGrid(
@@ -387,21 +393,16 @@ internal fun OnlineCatalogScreen(
                         hasFilters -> "No encontramos repuestos con esos filtros."
                         else -> "Todavía no hay repuestos en el catálogo."
                     }
-                    Column {
-                        OnlineListNote(message)
-                        if (hasFilters) {
-                            TextButton(onClick = ::resetCatalog) {
-                                Text("Ver todos los repuestos")
-                            }
-                        }
-                    }
+                    CatalogEmptyState(message, if (hasFilters) ::resetCatalog else null)
                 }
             }
+            val showRatingLine = products.any { it.id > 0 && it.ratingCount > 0 }
             gridItems(products, key = { it.id }) { product ->
                 OnlineProductCard(
                     vm = vm,
                     product = product,
                     workshop = workshop,
+                    showRatingLine = showRatingLine,
                     quantity = cart[product.id] ?: 0,
                     busy = state.busy || pending,
                     isFavorite = product.id in state.favoriteProductIds,
@@ -487,7 +488,7 @@ private fun OnlineCatalogCategoryFilters(
         }
         items(categories, key = { catalogCategoryFilterKey(it.nombre) }) { category ->
             val key = catalogCategoryFilterKey(category.nombre)
-            CategoryBadge(category, selection == key, { onSelect(key) })
+            CategoryBadge(category.copy(emoji = ""), selection == key, { onSelect(key) })
         }
     }
 }
@@ -502,7 +503,6 @@ private fun OnlineCatalogResults(title: String, count: Int) {
         Text(
             title,
             style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.Bold,
             modifier = Modifier.weight(1f).semantics { heading() }
         )
         Text(
@@ -511,6 +511,27 @@ private fun OnlineCatalogResults(title: String, count: Int) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.End
         )
+    }
+}
+
+@Composable
+private fun CatalogEmptyState(message: String, reset: (() -> Unit)?) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        color = colors.surface,
+        border = BorderStroke(1.dp, colors.outlineVariant)
+    ) {
+        Column(
+            Modifier.padding(18.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(Icons.Outlined.Search, contentDescription = null, tint = colors.primary)
+            Text(message, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium)
+            if (reset != null) TextButton(onClick = reset) { Text("Ver todos los repuestos") }
+        }
     }
 }
 
@@ -530,12 +551,17 @@ internal fun OnlineFavoriteButton(
         },
         modifier = modifier
     ) {
-        Box(Modifier.size(34.dp).background(colors.surface, CircleShape), contentAlignment = Alignment.Center) {
+        Surface(
+            modifier = Modifier.size(34.dp),
+            color = colors.surface,
+            contentColor = if (isFavorite) colors.primary else colors.onSurface,
+            shape = CircleShape,
+            border = BorderStroke(1.dp, colors.outlineVariant)
+        ) {
             Icon(
                 if (isFavorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
                 contentDescription = if (isFavorite) "Quitar $name de favoritos" else "Agregar $name a favoritos",
-                tint = if (isFavorite) colors.primary else colors.onSurface,
-                modifier = Modifier.size(18.dp)
+                modifier = Modifier.padding(8.dp)
             )
         }
     }
@@ -546,6 +572,7 @@ private fun OnlineProductCard(
     vm: OnlineViewModel,
     product: OnlineProduct,
     workshop: Boolean,
+    showRatingLine: Boolean,
     quantity: Int,
     busy: Boolean,
     isFavorite: Boolean,
@@ -562,11 +589,10 @@ private fun OnlineProductCard(
         onClick = onOpen,
         shape = MaterialTheme.shapes.large,
         color = colors.surface,
-        border = BorderStroke(1.dp, colors.outline)
+        border = BorderStroke(1.dp, colors.outlineVariant)
     ) {
-        Column(Modifier.padding(catalogCardPadding), verticalArrangement = Arrangement.spacedBy(if (workshop) 6.dp else 5.dp)) {
-            if (workshop) OnlineStockQuantity(product.stock, isReference, Modifier.fillMaxWidth())
-            Box {
+        Column {
+            Box(Modifier.padding(start = 6.dp, end = 6.dp, top = 6.dp)) {
                 OnlineProductPhoto(
                     vm,
                     product.displayPhotoUrl,
@@ -580,7 +606,7 @@ private fun OnlineProductCard(
                 }
                 if (!isReference && product.currentPriceCop < product.priceCop) {
                     Surface(
-                        modifier = Modifier.align(Alignment.BottomStart).padding(5.dp),
+                        modifier = Modifier.align(Alignment.BottomStart).padding(6.dp),
                         shape = MaterialTheme.shapes.small,
                         color = colors.secondaryContainer,
                         contentColor = colors.onSecondaryContainer
@@ -589,19 +615,30 @@ private fun OnlineProductCard(
                     }
                 }
             }
-            Text(
-                product.name,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                minLines = 2,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-            if (workshop) {
-                Text(product.category, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
-                if (!isReference) OnlineProductRating(product)
+            Column(
+                Modifier.padding(start = catalogCardPadding, end = catalogCardPadding, top = 8.dp, bottom = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Text(
+                    product.name,
+                    style = MaterialTheme.typography.titleSmall,
+                    minLines = 2,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (workshop) {
+                    Text(product.category, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+                }
                 OnlineProductPrice(product)
-                if (product.description.isNotBlank()) {
+                CatalogAvailability(product.stock, isReference)
+                if (!isReference && showRatingLine) {
+                    val labelLineHeight = MaterialTheme.typography.labelMedium.lineHeight
+                    val ratingLineHeight = maxOf(16.dp, with(LocalDensity.current) { labelLineHeight.toDp() })
+                    Box(Modifier.heightIn(min = ratingLineHeight)) {
+                        OnlineProductRating(product)
+                    }
+                }
+                if (workshop && product.description.isNotBlank()) {
                     Text(
                         product.description,
                         style = MaterialTheme.typography.bodySmall,
@@ -610,30 +647,26 @@ private fun OnlineProductCard(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-            } else {
-                OnlineProductPrice(product)
-                CatalogAvailability(product.stock, isReference)
-                if (!isReference) OnlineProductRating(product)
-            }
-            if (isReference) return@Column
-
-            if (workshop) {
-                OnlineCatalogQuantityControls(
-                    name = product.name,
-                    quantity = product.stock,
-                    canAdd = !busy && product.stock < Int.MAX_VALUE,
-                    canRemove = !busy && product.stock > 0,
-                    onAdd = { onAdjustStock(true) },
-                    onRemove = { onAdjustStock(false) },
-                    isInventory = true
-                )
-                OutlinedButton(onClick = onEdit, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-                    Icon(Icons.Outlined.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Editar")
+                if (!isReference) {
+                    if (workshop) {
+                        OnlineCatalogQuantityControls(
+                            name = product.name,
+                            quantity = product.stock,
+                            canAdd = !busy && product.stock < Int.MAX_VALUE,
+                            canRemove = !busy && product.stock > 0,
+                            onAdd = { onAdjustStock(true) },
+                            onRemove = { onAdjustStock(false) },
+                            isInventory = true
+                        )
+                        OutlinedButton(onClick = onEdit, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                            Icon(Icons.Outlined.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Editar")
+                        }
+                    } else {
+                        OnlineCatalogCartControls(product, quantity, enabled = !busy, onAdd = onAdd, onRemove = onRemove)
+                    }
                 }
-            } else {
-                OnlineCatalogCartControls(product, quantity, enabled = !busy, onAdd = onAdd, onRemove = onRemove)
             }
         }
     }
@@ -642,14 +675,18 @@ private fun OnlineProductCard(
 @Composable
 private fun CatalogAvailability(stock: Int, isReference: Boolean) {
     val colors = MaterialTheme.colorScheme
-    Surface(
-        shape = MaterialTheme.shapes.small,
-        color = if (stock <= 0) colors.errorContainer else colors.primaryContainer,
-        contentColor = if (stock <= 0) colors.onErrorContainer else colors.onPrimaryContainer
-    ) {
-        Column(Modifier.padding(horizontal = 7.dp, vertical = 4.dp)) {
-            if (isReference) Text("Cantidad de referencia", style = MaterialTheme.typography.labelSmall)
-            Text(stockQuantityText(stock), style = MaterialTheme.typography.labelMedium)
+    val statusColor = when {
+        isReference -> colors.onSurfaceVariant
+        stock <= 0 -> colors.error
+        else -> edMotorStatusColors(EdMotorStatusTone.SUCCESS).second
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+        if (isReference) {
+            Text("Cantidad de referencia", style = MaterialTheme.typography.labelSmall, color = statusColor)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(6.dp).background(statusColor, CircleShape))
+            Text(stockQuantityText(stock), style = MaterialTheme.typography.labelMedium, color = statusColor)
         }
     }
 }
@@ -671,8 +708,8 @@ private fun OnlineCatalogCartControls(
                 onAdd()
             },
             enabled = canAdd,
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            shape = MaterialTheme.shapes.medium,
             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
         ) {
             Icon(Icons.Outlined.AddShoppingCart, contentDescription = null, modifier = Modifier.size(17.dp))
@@ -748,12 +785,17 @@ internal fun stockQuantityText(stock: Int): String = when {
 
 @Composable
 internal fun OnlineStockQuantity(stock: Int, isReference: Boolean, modifier: Modifier = Modifier) {
-    val colors = MaterialTheme.colorScheme
+    val tone = when {
+        isReference -> EdMotorStatusTone.NEUTRAL
+        stock <= 0 -> EdMotorStatusTone.ERROR
+        else -> EdMotorStatusTone.SUCCESS
+    }
+    val (background, foreground) = edMotorStatusColors(tone)
     Surface(
         modifier = modifier,
         shape = MaterialTheme.shapes.small,
-        color = if (stock <= 0) colors.errorContainer else colors.primaryContainer,
-        contentColor = if (stock <= 0) colors.onErrorContainer else colors.onPrimaryContainer
+        color = background,
+        contentColor = foreground
     ) {
         Column(
             Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
@@ -765,8 +807,7 @@ internal fun OnlineStockQuantity(stock: Int, isReference: Boolean, modifier: Mod
             )
             Text(
                 stockQuantityText(stock),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold
+                style = MaterialTheme.typography.titleSmall
             )
         }
     }
@@ -808,8 +849,8 @@ internal fun OnlineProductPrice(product: OnlineProduct, prominent: Boolean = fal
         Text(
             onlinePrice(product.currentPriceCop),
             style = if (prominent) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.primary,
-            fontWeight = FontWeight.ExtraBold
+            color = MaterialTheme.colorScheme.onSurface,
+            fontWeight = FontWeight.Bold
         )
         if (product.currentPriceCop < product.priceCop) {
             Text(
@@ -902,15 +943,33 @@ internal fun OnlineProductEditor(
         title = { Text(if (product == null) "Registrar repuesto" else "Editar repuesto") },
         text = {
             Column(
-                verticalArrangement = Arrangement.spacedBy(9.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                Text(
+                    "Datos del repuesto",
+                    modifier = Modifier.semantics { heading() },
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
                 OnlineProductField(name, { name = it.take(180) }, "Nombre", !state.busy)
                 OnlineProductField(category, { category = it.take(100) }, "Categoría", !state.busy)
                 OnlineProductField(description, { description = it.take(4000) }, "Descripción", !state.busy, multiline = true)
+                Text(
+                    "Precio y existencias",
+                    modifier = Modifier.padding(top = 6.dp).semantics { heading() },
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
                 OnlineProductField(price, { price = it.filter(Char::isDigit).take(19) }, "Precio (COP)", !state.busy, number = true)
                 OnlineProductField(promotion, { promotion = it.filter(Char::isDigit).take(19) }, "Precio de oferta (opcional)", !state.busy, number = true)
                 OnlineProductField(stock, { stock = it.filter(Char::isDigit).take(10) }, "Existencias", !state.busy, number = true)
 
+                Text(
+                    "Foto del repuesto",
+                    modifier = Modifier.padding(top = 6.dp).semantics { heading() },
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
                 if (stagedImage != null) {
                     ProductImage(
                         imageUri = stagedImage,
@@ -1069,22 +1128,19 @@ internal fun OnlineProductPhoto(
 @Composable
 internal fun OnlineSectionTitle(title: String, icon: ImageVector) {
     val colors = MaterialTheme.colorScheme
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.extraLarge,
-        color = colors.primaryContainer,
-        contentColor = colors.onPrimaryContainer
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
-            Modifier.padding(15.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically
+        Surface(
+            color = colors.primaryContainer,
+            contentColor = colors.onPrimaryContainer,
+            shape = MaterialTheme.shapes.medium
         ) {
-            Surface(color = colors.surface, contentColor = colors.primary, shape = MaterialTheme.shapes.medium) {
-                Icon(icon, contentDescription = null, modifier = Modifier.padding(10.dp))
-            }
-            Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            Icon(icon, contentDescription = null, modifier = Modifier.padding(10.dp))
         }
+        Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
     }
 }
 
@@ -1094,9 +1150,9 @@ internal fun OnlineListNote(text: String) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
-        color = colors.surface,
-        border = BorderStroke(1.dp, colors.outline)
+        color = colors.surfaceContainerLow,
+        border = BorderStroke(1.dp, colors.outlineVariant)
     ) {
-        Text(text, Modifier.padding(16.dp), color = colors.onSurfaceVariant)
+        Text(text, Modifier.padding(16.dp), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
     }
 }

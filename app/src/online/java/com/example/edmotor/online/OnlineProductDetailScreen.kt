@@ -23,10 +23,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.AddShoppingCart
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.ShoppingCart
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -53,11 +55,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.edmotor.model.UserRole
 import com.example.edmotor.ui.components.EdMotorBottomSheet
-import com.example.edmotor.ui.screens.ProductHeaderContent
-import com.example.edmotor.ui.theme.EdMotorHeroAmber
-import com.example.edmotor.ui.theme.EdMotorHeroNavy
 import com.example.edmotor.ui.theme.EdMotorPhotoMatte
-import com.example.edmotor.ui.theme.GrisCarbon
 
 @Composable
 internal fun OnlineProductDetailScreen(
@@ -81,20 +79,18 @@ internal fun OnlineProductDetailScreen(
         modifier = Modifier.fillMaxSize().background(colors.background),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Surface(color = EdMotorHeroNavy, contentColor = ProductHeaderContent) {
+        Surface(color = colors.surface, contentColor = colors.onSurface) {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(onClick = onBack) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Volver")
                 }
                 Text(
-                    "DETALLE DEL REPUESTO",
+                    "Detalle del repuesto",
                     modifier = Modifier.weight(1f).semantics { heading() },
-                    textAlign = TextAlign.Center,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold
+                    style = MaterialTheme.typography.titleMedium
                 )
                 if (workshop || isReference) {
                     Spacer(Modifier.width(48.dp))
@@ -102,7 +98,7 @@ internal fun OnlineProductDetailScreen(
                     IconButton(onClick = onOpenCart) {
                         BadgedBox(badge = {
                             if (cartCount > 0) {
-                                Badge(containerColor = EdMotorHeroAmber, contentColor = GrisCarbon) {
+                                Badge(containerColor = colors.primary, contentColor = colors.onPrimary) {
                                     Text(if (cartCount > 99) "99+" else cartCount.toString())
                                 }
                             }
@@ -113,6 +109,7 @@ internal fun OnlineProductDetailScreen(
                 }
             }
         }
+        HorizontalDivider(color = colors.outlineVariant)
 
         if (product == null) {
             val sync = state.syncStatus(OnlineResource.CATALOG)
@@ -137,21 +134,19 @@ internal fun OnlineProductDetailScreen(
 
         Column(
             modifier = Modifier.weight(1f).widthIn(max = 680.dp).fillMaxWidth()
-                .verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                .verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    product.category.uppercase(),
+                    product.category,
                     style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold,
                     color = colors.primary
                 )
                 Text(
                     product.name,
                     modifier = Modifier.semantics { heading() },
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.ExtraBold
+                    style = MaterialTheme.typography.headlineSmall
                 )
                 if (!isReference) OnlineProductRating(product, detailed = true)
             }
@@ -160,8 +155,8 @@ internal fun OnlineProductDetailScreen(
 
             Surface(
                 color = EdMotorPhotoMatte,
-                shape = RoundedCornerShape(22.dp),
-                border = BorderStroke(1.dp, colors.outline)
+                shape = MaterialTheme.shapes.large,
+                border = BorderStroke(1.dp, colors.outlineVariant)
             ) {
                 Box(Modifier.fillMaxWidth().heightIn(min = 150.dp, max = 208.dp).aspectRatio(1.9f)) {
                     OnlineProductPhoto(
@@ -172,7 +167,7 @@ internal fun OnlineProductDetailScreen(
                         referenceDrawable = referenceCatalogImage(product.id)
                     )
                     if (!isReference && product.stock > 0 && product.currentPriceCop < product.priceCop) {
-                        DetailStockBadge("PROMOCIÓN", Modifier.align(Alignment.TopStart))
+                        DetailStockBadge("Oferta", Modifier.align(Alignment.TopStart))
                     }
                     if (!workshop && !isReference) {
                         OnlineFavoriteButton(
@@ -187,17 +182,19 @@ internal fun OnlineProductDetailScreen(
 
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
-                border = BorderStroke(1.dp, colors.outline),
+                shape = MaterialTheme.shapes.large,
+                border = BorderStroke(1.dp, colors.outlineVariant),
                 color = colors.surface
             ) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(
-                        "Descripción del producto",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(product.description, color = colors.onSurfaceVariant)
+                    if (product.description.isNotBlank()) {
+                        Text("Descripción", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            product.description,
+                            color = colors.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
                     supplierProductPage(product.supplierPageUrl)?.let { supplierPage ->
                         TextButton(onClick = {
                             try {
@@ -205,16 +202,17 @@ internal fun OnlineProductDetailScreen(
                             } catch (_: IllegalArgumentException) {
                                 vm.showExternalLinkError()
                             }
-                        }) { Text("Ver ficha y fotos del proveedor") }
+                        }) {
+                            Text("Ver ficha y fotos del proveedor", Modifier.weight(1f, fill = false))
+                            Spacer(Modifier.width(6.dp))
+                            Icon(Icons.Outlined.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                        }
                     }
                     if (!isReference) {
-                        HorizontalDivider(color = colors.outline)
-                        Text(
-                            "Información de compra",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                        DetailInformation("Identificación", "REF-${product.id}")
+                        if (product.description.isNotBlank() || product.supplierPageUrl != null) {
+                            HorizontalDivider(color = colors.outlineVariant)
+                        }
+                        DetailInformation("Referencia", "REF-${product.id}")
                     }
                 }
             }
@@ -261,14 +259,14 @@ private fun DetailPricing(product: OnlineProduct, isReference: Boolean) {
     val colors = MaterialTheme.colorScheme
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        border = BorderStroke(1.dp, colors.outline),
+        shape = MaterialTheme.shapes.large,
+        border = BorderStroke(1.dp, colors.outlineVariant),
         color = colors.surface
     ) {
         FlowRow(
             modifier = Modifier.fillMaxWidth().padding(12.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Column(
                 Modifier.weight(1f).widthIn(min = 132.dp),
@@ -276,8 +274,8 @@ private fun DetailPricing(product: OnlineProduct, isReference: Boolean) {
             ) {
                 Text(
                     if (isReference || (product.supplierPageUrl != null && product.stock == 0)) {
-                        "PRECIO DE REFERENCIA"
-                    } else "PRECIO DEL PRODUCTO",
+                        "Precio de referencia"
+                    } else "Precio",
                     style = MaterialTheme.typography.labelMedium,
                     color = colors.onSurfaceVariant
                 )
@@ -313,21 +311,35 @@ private fun ProductDetailFooter(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
         color = colors.surface,
-        border = BorderStroke(1.dp, colors.outline)
+        border = BorderStroke(1.dp, colors.outlineVariant)
     ) {
         Box(contentAlignment = Alignment.Center) {
             Column(
-                Modifier.widthIn(max = 680.dp).fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                Modifier.widthIn(max = 680.dp).fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 if (workshop) {
-                    Button(onClick = onEdit, enabled = !state.busy, modifier = Modifier.fillMaxWidth()) {
-                        Icon(Icons.Outlined.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("Editar repuesto")
-                    }
-                    TextButton(onClick = onDeactivate, enabled = !state.busy, modifier = Modifier.fillMaxWidth()) {
-                        Text("Desactivar repuesto")
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = onEdit,
+                            enabled = !state.busy,
+                            modifier = Modifier.weight(1f).widthIn(min = 132.dp)
+                        ) {
+                            Icon(Icons.Outlined.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Editar")
+                        }
+                        TextButton(
+                            onClick = onDeactivate,
+                            enabled = !state.busy,
+                            modifier = Modifier.weight(1f).widthIn(min = 132.dp),
+                            colors = ButtonDefaults.textButtonColors(contentColor = colors.error)
+                        ) {
+                            Text("Desactivar")
+                        }
                     }
                     return@Column
                 }
@@ -375,7 +387,7 @@ private fun DetailStockBadge(label: String, modifier: Modifier) {
         modifier = modifier.padding(12.dp),
         color = colors.secondaryContainer,
         contentColor = colors.onSecondaryContainer,
-        shape = RoundedCornerShape(8.dp)
+        shape = MaterialTheme.shapes.extraSmall
     ) {
         Text(
             label,
@@ -389,7 +401,12 @@ private fun DetailStockBadge(label: String, modifier: Modifier) {
 @Composable
 private fun DetailInformation(label: String, value: String) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(label, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(value, fontWeight = FontWeight.SemiBold)
+        Text(
+            label,
+            Modifier.weight(1f),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Text(value, style = MaterialTheme.typography.labelLarge)
     }
 }

@@ -16,7 +16,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccessTime
@@ -50,6 +49,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -64,6 +65,8 @@ import com.example.edmotor.model.AppointmentSyncState
 import com.example.edmotor.model.Vehicle
 import com.example.edmotor.model.appointmentDateUtcMillis
 import com.example.edmotor.ui.components.EdMotorBottomSheet
+import com.example.edmotor.ui.components.EdMotorStatus
+import com.example.edmotor.ui.components.EdMotorStatusTone
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -283,16 +286,21 @@ fun AppointmentsScreen(
                     item(key = "dayHeading") {
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(16.dp),
-                            color = colors.primaryContainer,
-                            contentColor = colors.onPrimaryContainer
+                            shape = MaterialTheme.shapes.medium,
+                            color = colors.surfaceContainerHigh,
+                            contentColor = colors.onSurface
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(Icons.Outlined.CalendarMonth, contentDescription = null, modifier = Modifier.size(22.dp))
+                                Icon(
+                                    Icons.Outlined.CalendarMonth,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(22.dp),
+                                    tint = colors.primary
+                                )
                                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     Text(
                                         formatAppointmentCalendarDay(selectedDay),
@@ -303,7 +311,8 @@ fun AppointmentsScreen(
                                     if (dayAppointments.isNotEmpty()) {
                                         Text(
                                             if (dayAppointments.size == 1) "1 cita" else "${dayAppointments.size} citas",
-                                            style = MaterialTheme.typography.labelMedium
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = colors.onSurfaceVariant
                                         )
                                     }
                                 }
@@ -443,7 +452,7 @@ private fun AppointmentHeader(
     onSelect: (AppointmentSection) -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
-    val tabShape = RoundedCornerShape(12.dp)
+    val tabShape = MaterialTheme.shapes.small
     Column(
         modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -458,15 +467,15 @@ private fun AppointmentHeader(
             Text(
                 "Citas",
                 modifier = Modifier.semantics { heading() },
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.ExtraBold
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold
             )
         }
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(16.dp),
-            color = colors.surfaceVariant,
-            border = BorderStroke(1.dp, colors.outline)
+            shape = MaterialTheme.shapes.medium,
+            color = colors.surfaceContainerHigh,
+            border = BorderStroke(1.dp, colors.outlineVariant)
         ) {
             Row(
                 modifier = Modifier.padding(4.dp).selectableGroup(),
@@ -483,15 +492,15 @@ private fun AppointmentHeader(
                         selected = selected,
                         onClick = { onSelect(section) },
                         modifier = Modifier.weight(if (section == AppointmentSection.ALL) 1.15f else 1f).clip(tabShape)
-                            .background(if (selected) colors.primary else colors.surfaceVariant),
-                        selectedContentColor = colors.onPrimary,
+                            .background(if (selected) colors.surface else Color.Transparent),
+                        selectedContentColor = colors.primary,
                         unselectedContentColor = colors.onSurfaceVariant
                     ) {
                         Text(
                             label,
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 12.dp),
                             style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                             textAlign = TextAlign.Center
                         )
                     }
@@ -512,28 +521,45 @@ private fun UpcomingAppointmentSummary(
     val colors = MaterialTheme.colorScheme
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        color = colors.primaryContainer,
-        contentColor = colors.onPrimaryContainer
+        shape = MaterialTheme.shapes.large,
+        color = colors.surface,
+        border = BorderStroke(1.dp, colors.outlineVariant)
     ) {
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(
-                if (appointment != null && !isUpcoming) "Cita activa" else "Próxima cita",
-                modifier = Modifier.semantics { heading() },
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold
-            )
-            if (appointment != null) {
-                Text("Horario: ${formatAppointmentDateTime(appointment.scheduledAtMillis, timeZone)}", style = MaterialTheme.typography.bodyLarge)
+        Row(
+            modifier = Modifier.padding(14.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.Top
+        ) {
+            Surface(
+                shape = MaterialTheme.shapes.small,
+                color = colors.primaryContainer,
+                contentColor = colors.onPrimaryContainer
+            ) {
+                Icon(Icons.Outlined.EventAvailable, contentDescription = null, modifier = Modifier.padding(10.dp).size(21.dp))
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
-                    if (appointment.status == AppointmentStatus.PENDING) "Pendiente de confirmación" else "Confirmada por el taller",
-                    style = MaterialTheme.typography.bodyMedium
+                    if (appointment != null && !isUpcoming) "Cita activa" else "Próxima cita",
+                    modifier = Modifier.semantics { heading() },
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
                 )
-                if (!showsItsDay) {
-                    TextButton(onClick = onShowItsDay) { Text("Ver día de la cita") }
+                if (appointment != null) {
+                    val pending = appointment.status == AppointmentStatus.PENDING
+                    Text(
+                        formatAppointmentDateTime(appointment.scheduledAtMillis, timeZone),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    EdMotorStatus(
+                        if (pending) "Pendiente de confirmación" else "Confirmada por el taller",
+                        if (pending) EdMotorStatusTone.WARNING else EdMotorStatusTone.INFO
+                    )
+                    if (!showsItsDay) {
+                        TextButton(onClick = onShowItsDay) { Text("Ver día de la cita") }
+                    }
+                } else {
+                    Text("No hay citas próximas.", style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
                 }
-            } else {
-                Text("No hay citas próximas.", style = MaterialTheme.typography.bodyMedium)
             }
         }
     }
@@ -545,7 +571,7 @@ private fun OpenAgendaButton(upcomingCount: Int, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
+        shape = MaterialTheme.shapes.large,
         color = colors.primary,
         contentColor = colors.onPrimary
     ) {
@@ -554,7 +580,7 @@ private fun OpenAgendaButton(upcomingCount: Int, onClick: () -> Unit) {
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Surface(shape = RoundedCornerShape(14.dp), color = colors.secondaryContainer, contentColor = colors.onSecondaryContainer) {
+            Surface(shape = MaterialTheme.shapes.small, color = colors.onPrimary, contentColor = colors.primary) {
                 Icon(Icons.Outlined.EventAvailable, contentDescription = null, modifier = Modifier.padding(10.dp))
             }
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -650,51 +676,35 @@ private fun AppointmentCard(
     onViewMaintenance: ((Int) -> Unit)?
 ) {
     val colors = MaterialTheme.colorScheme
-    val (statusLabel, statusContainer, statusColor) = when (appointment.status) {
-        AppointmentStatus.CONFIRMED -> Triple("Confirmada", colors.primaryContainer, colors.onPrimaryContainer)
-        AppointmentStatus.COMPLETED -> Triple("Cita terminada", colors.tertiaryContainer, colors.onTertiaryContainer)
-        AppointmentStatus.PENDING -> Triple("Pendiente", colors.secondaryContainer, colors.onSecondaryContainer)
-        AppointmentStatus.REJECTED -> Triple("Rechazada", colors.surfaceVariant, colors.onSurfaceVariant)
-        else -> Triple(appointment.status, colors.surfaceVariant, colors.onSurfaceVariant)
+    val (statusLabel, statusTone) = when (appointment.status) {
+        AppointmentStatus.CONFIRMED -> "Confirmada" to EdMotorStatusTone.INFO
+        AppointmentStatus.COMPLETED -> "Cita terminada" to EdMotorStatusTone.SUCCESS
+        AppointmentStatus.PENDING -> "Pendiente" to EdMotorStatusTone.WARNING
+        AppointmentStatus.REJECTED -> "Rechazada" to EdMotorStatusTone.ERROR
+        else -> appointment.status to EdMotorStatusTone.NEUTRAL
     }
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
+        shape = MaterialTheme.shapes.large,
         color = colors.surface,
-        border = BorderStroke(1.dp, colors.outline)
+        border = BorderStroke(1.dp, colors.outlineVariant)
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
                 itemVerticalAlignment = Alignment.CenterVertically
             ) {
-                Surface(shape = CircleShape, color = statusContainer, contentColor = statusColor) {
-                    Text(
-                        statusLabel,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Outlined.AccessTime, contentDescription = null, modifier = Modifier.size(16.dp), tint = colors.primary)
-                    Text(
-                        formatAppointmentDateTime(appointment.scheduledAtMillis, timeZone),
-                        color = colors.primary,
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
+                Text(
+                    appointment.description,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                EdMotorStatus(statusLabel, statusTone)
             }
-            Text(
-                appointment.description,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold
-            )
             if (isWorkshop) {
                 Text(
                     appointment.clientName.ifBlank { "Cliente" },
@@ -702,17 +712,25 @@ private fun AppointmentCard(
                     fontWeight = FontWeight.SemiBold
                 )
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.DirectionsCar, contentDescription = null, modifier = Modifier.size(18.dp), tint = colors.onSurfaceVariant)
-                Text(
-                    listOf(
-                        "${appointment.vehicleBrand} ${appointment.vehicleModel}",
-                        appointment.vehicleYear.toString(),
-                        appointment.vehiclePlate
-                    ).filter { it.isNotBlank() }.joinToString(" · "),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.onSurfaceVariant
-                )
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = MaterialTheme.shapes.small,
+                color = colors.surfaceContainerHigh
+            ) {
+                Column(Modifier.padding(11.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    AppointmentMetadata(
+                        Icons.Outlined.AccessTime,
+                        formatAppointmentDateTime(appointment.scheduledAtMillis, timeZone)
+                    )
+                    AppointmentMetadata(
+                        Icons.Outlined.DirectionsCar,
+                        listOf(
+                            "${appointment.vehicleBrand} ${appointment.vehicleModel}",
+                            appointment.vehicleYear.toString(),
+                            appointment.vehiclePlate
+                        ).filter { it.isNotBlank() }.joinToString(" · ")
+                    )
+                }
             }
 
             if (isWorkshop && onOpenCustomerContact != null) {
@@ -723,9 +741,9 @@ private fun AppointmentCard(
             }
 
             if (appointment.canBeChanged()) {
-                HorizontalDivider(color = colors.outline)
+                HorizontalDivider(color = colors.outlineVariant)
                 val requiresReview = showsReview && appointment.status == AppointmentStatus.PENDING
-                val actionShape = RoundedCornerShape(12.dp)
+                val actionShape = MaterialTheme.shapes.small
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     if (isWorkshop && appointment.status == AppointmentStatus.CONFIRMED) {
                         Button(onClick = onFinish, enabled = canManage, shape = actionShape) { Text("Terminar cita") }
@@ -750,38 +768,34 @@ private fun AppointmentCard(
                     )
                 }
                 if (!isWorkshop) {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = colors.primaryContainer,
-                        contentColor = colors.onPrimaryContainer
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(Icons.Outlined.EventAvailable, contentDescription = null, modifier = Modifier.size(20.dp))
-                            Text("Listo para recoger", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                        }
-                    }
+                    EdMotorStatus("Listo para recoger", EdMotorStatusTone.SUCCESS)
                 }
                 if (maintenance != null) {
                     AppointmentMaintenanceSummary(maintenance)
                     if (onViewMaintenance != null) {
                         OutlinedButton(
                             onClick = { onViewMaintenance(maintenance.record.vehicleId) },
-                            shape = RoundedCornerShape(12.dp)
+                            shape = MaterialTheme.shapes.small
                         ) {
                             Text("Ver mantenimiento")
                         }
                     }
                 } else if (isWorkshop) {
-                    Button(onClick = onRegisterMaintenance, enabled = canManage, shape = RoundedCornerShape(12.dp)) {
+                    Button(onClick = onRegisterMaintenance, enabled = canManage, shape = MaterialTheme.shapes.small) {
                         Text("Registrar mantenimiento")
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun AppointmentMetadata(icon: ImageVector, label: String) {
+    val colors = MaterialTheme.colorScheme
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp), tint = colors.primary)
+        Text(label, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
     }
 }
 
@@ -793,8 +807,8 @@ private fun AppointmentMaintenanceSummary(maintenance: MaintenanceWithParts) {
     val parts = maintenance.parts.filter { it.maintenanceRecordId == record.id }
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
-        color = colors.surfaceVariant,
+        shape = MaterialTheme.shapes.medium,
+        color = colors.surfaceContainerHigh,
         contentColor = colors.onSurfaceVariant
     ) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -826,13 +840,22 @@ private fun AppointmentMaintenanceSummary(maintenance: MaintenanceWithParts) {
 
 @Composable
 private fun EmptyAppointmentsMessage(message: String) {
+    val colors = MaterialTheme.colorScheme
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+        shape = MaterialTheme.shapes.large,
+        color = colors.surface,
+        contentColor = colors.onSurfaceVariant,
+        border = BorderStroke(1.dp, colors.outlineVariant)
     ) {
-        Text(message, modifier = Modifier.padding(18.dp))
+        Row(
+            modifier = Modifier.padding(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(Icons.Outlined.CalendarMonth, contentDescription = null, tint = colors.primary, modifier = Modifier.size(22.dp))
+            Text(message, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+        }
     }
 }
 
