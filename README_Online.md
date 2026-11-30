@@ -32,7 +32,7 @@ El servidor permite la lectura pública de los repuestos activos y sus fotos. Co
 
 4. Sincroniza Gradle, selecciona **`onlineDebug`** en **Build Variants** y ejecuta la app. `10.0.2.2` es la dirección de tu computadora desde el emulador Android. Para un celular de pruebas conectado por USB, ejecuta `adb reverse tcp:8000 tcp:8000` y compila con `http://127.0.0.1:8000/api/v1/`.
 5. Desde un dispositivo, entra con la cuenta del dueño y crea un repuesto con foto y tres unidades. Desde otro, abre la app como invitado y agrega dos al carrito. Pulsa **Ir a pagar**, entra con un perfil de cliente y comprueba que el carrito llega a **Finalizar compra**. Revisa el total y pulsa **Confirmar compra**. Vuelve a **Inicio** para ver que queda una unidad.
-6. En el dueño, abre **Mi Garaje → Pedidos** y marca el pedido como **Listo para recoger**. Registra el cobro y la entrega. Verifica que la cantidad sigue en una unidad en ambos perfiles. Después registra un vehículo, solicita una cita y verifícala desde la agenda del dueño.
+6. Con la cuenta del dueño, abre **Mi Garaje → Pedidos** y marca el pedido como **Listo para recoger**. **Registrar pago y entrega** lo deja como **Pagado y entregado**. Verifica que queda una unidad en ambos perfiles. Después entra como cliente para registrar un vehículo y solicitar una cita. Consulta esa solicitud desde la agenda del dueño.
 
 Las variantes tienen instalaciones separadas. El servidor en línea comienza con sus propios datos. Crea allí las cuentas y repuestos que quieras usar y registra los vehículos con el perfil correspondiente. Las bases y las cuentas de la práctica siguen accesibles desde sus respectivas variantes.
 
@@ -43,10 +43,10 @@ Conecta el computador y el celular a la misma red Wi‑Fi, habilita la depuraci�
 ## Calificar repuestos entregados
 
 1. Desde el taller, marca una compra como lista para recoger y pulsa **Registrar pago y entrega** cuando el cliente reciba los repuestos.
-2. Desde la cuenta del cliente, abre **Calificar** en la barra inferior. Selecciona de 1 a 5 estrellas para cada repuesto recibido y guarda.
+2. Desde la cuenta del cliente, abre **Inicio**. En la ficha inferior **Califica este repuesto**, selecciona de 1 a 5 estrellas y pulsa **Guardar calificación**. También puedes entrar a **Mis pedidos** y pulsar **Calificar repuesto**.
 3. Vuelve a **Inicio**. La tarjeta y el detalle del repuesto muestran el promedio de todos los clientes y la cantidad de calificaciones.
 
-Cada cliente tiene una calificación por repuesto y puede editarla desde la misma pestaña. Si compra el mismo repuesto otra vez, se conserva su calificación. EdMotor valida la entrega en el servidor y guarda las estrellas en PostgreSQL.
+Cada cliente tiene una calificación por repuesto y puede editarla desde **Mis pedidos**. Si compra el mismo repuesto otra vez, se conserva su calificación. EdMotor valida la entrega en el servidor y guarda las estrellas en PostgreSQL.
 
 ## Demostrar el CRUD remoto de Citas
 
@@ -90,9 +90,9 @@ El acelerómetro da una referencia de estabilidad del celular. El sensor de luz 
 
 ## Buscar repuestos por voz
 
-En **Inicio**, pulsa el micrófono junto a **Buscar repuestos** y di el nombre del producto. Revisa o corrige la frase reconocida y pulsa **Buscar** para aplicarla al catálogo. El reconocimiento usa el servicio de voz de Android. Si el dispositivo carece de un servicio compatible, puedes usar el mismo buscador escribiendo.
+En **Inicio**, pulsa el micrófono junto a **Buscar repuestos** y di el nombre del producto. La frase aparece en el buscador mientras dictas y el catálogo aplica la consulta. Las ondas alrededor del micrófono responden a la voz. Pulsa el micrófono de nuevo para detener el dictado. Según el equipo, Android puede abrir su reconocimiento de voz del sistema. También puedes escribir en el buscador.
 
-Si dictas desde un Inventario protegido y Android deja EdMotor en segundo plano, desbloquéalo al volver para revisar la frase reconocida.
+Si dictas desde un Inventario protegido y Android deja EdMotor en segundo plano, desbloquéalo al volver para continuar la consulta.
 
 ## Proteger el Inventario con huella
 
