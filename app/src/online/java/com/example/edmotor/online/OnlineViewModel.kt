@@ -268,7 +268,8 @@ class OnlineViewModel(private val app: Application) : AndroidViewModel(app) {
                         OnlineWorkshopMapPreviewState(
                             address = address,
                             image = body.byteStream().readWithin(MAX_ACCOUNT_AVATAR_BYTES),
-                            point = verifiedWorkshopMapPoint(response.headers()["X-EdMotor-Map-Point"])
+                            point = verifiedWorkshopMapPoint(response.headers()["X-EdMotor-Map-Point"]),
+                            approximate = response.headers()["X-EdMotor-Map-Accuracy"] == "approximate"
                         )
                     } ?: OnlineWorkshopMapPreviewState(address = address)
                 }

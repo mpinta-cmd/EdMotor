@@ -20,8 +20,8 @@ from .db import Database
 USER_AGENT = "EdMotorMaps/1.0 (+https://github.com/mpinta-cmd/EdMotor)"
 TILE_HOST = "tile.openstreetmap.org"
 PHOTON_HOST = "photon.komoot.io"
-ZOOM = 17
-TILE_COUNT = 2 ** ZOOM
+EXACT_ZOOM = 17
+LOCALITY_ZOOM = 14
 TILE_SIDE = 256
 SOURCE_WIDTH, SOURCE_HEIGHT = 512, 256
 MAP_SIZE = (640, 320)
@@ -37,13 +37,20 @@ STREET_ALIASES = {
     "kr": "carrera", "dg": "diagonal", "diag": "diagonal", "tv": "transversal",
 }
 LOCALITY_FIELDS = ("city", "locality", "district", "county", "state", "country", "postcode")
+SETTLEMENT_TAGS = ("city", "town", "village", "municipality")
 
 type Point = tuple[float, float]
-type TileKey = tuple[int, int]
+type TileKey = tuple[int, int, int]
 
 
 class MapProviderUnavailable(Exception):
     pass
+
+
+@dataclass(frozen=True)
+class Location:
+    point: Point
+    accuracy: str = "exact"
 
 
 @dataclass(frozen=True)
@@ -55,7 +62,7 @@ class Tile:
     cacheable: bool = True
 
 
-def workshop_map(db: Database, address: str) -> tuple[bytes, Point, str]:
+def workshop_map(db: Database, address: str) -> tuple[bytes, Location, str]:
     address_hash = hashlib.sha256(address.encode("utf-8")).digest()
     row = _read_cache(db, address_hash)
     cached = _cached_preview(row)
@@ -76,9 +83,9 @@ def workshop_map(db: Database, address: str) -> tuple[bytes, Point, str]:
         if _fresh(row, "retry_after"):
             _temporarily_unavailable()
         try:
-            point, location_until = _cached_location(db, row, address, address_hash)
-            if point is not None:
-                png, tiles_until = _compose_map(db, point)
+            location, location_until = _cached_location(db, row, address, address_hash)
+            if location is not None:
+                png, tiles_until = _compose_map(db, location)
                 now = datetime.now(UTC)
                 fresh_until = min(location_until, tiles_until)
                 if fresh_until > now:
@@ -90,7 +97,7 @@ def workshop_map(db: Database, address: str) -> tuple[bytes, Point, str]:
                         """,
                         (png, fresh_until, address_hash),
                     )
-                return png, point, address_hash.hex()
+                return png, location, address_hash.hex()
         except MapProviderUnavailable:
             failed = True
             db.execute(
@@ -102,7 +109,7 @@ def workshop_map(db: Database, address: str) -> tuple[bytes, Point, str]:
             )
     if failed:
         _temporarily_unavailable()
-    raise HTTPException(404, "No encontramos una ubicación precisa para la dirección del taller.")
+    raise HTTPException(404, "No encontramos esa dirección o población en el mapa.")
 
 
 def _temporarily_unavailable() -> None:
@@ -119,38 +126,41 @@ def _fresh(row: dict | None, key: str) -> bool:
 def _read_cache(db: Database, address_hash: bytes) -> dict | None:
     return db.execute(
         """
-        SELECT latitude, longitude, location_until, preview_png, preview_until, retry_after
+        SELECT latitude, longitude, accuracy, location_until, preview_png, preview_until, retry_after
         FROM workshop_map_cache WHERE address_hash = %s
         """,
         (address_hash,),
     ).fetchone()
 
 
-def _cached_preview(row: dict | None) -> tuple[bytes, Point] | None:
+def _cached_preview(row: dict | None) -> tuple[bytes, Location] | None:
     if row is not None and _fresh(row, "preview_until"):
-        return row["preview_png"], (row["latitude"], row["longitude"])
+        return row["preview_png"], Location((row["latitude"], row["longitude"]), row["accuracy"])
     return None
 
 
 def _cached_location(
     db: Database, row: dict | None, address: str, address_hash: bytes,
-) -> tuple[Point | None, datetime]:
+) -> tuple[Location | None, datetime]:
     if row is not None and _fresh(row, "location_until"):
-        point = (row["latitude"], row["longitude"]) if row["latitude"] is not None else None
-        return point, row["location_until"]
+        location = None
+        if row["latitude"] is not None:
+            location = Location((row["latitude"], row["longitude"]), row["accuracy"])
+        return location, row["location_until"]
 
-    point = _locate(address)
-    until = datetime.now(UTC) + (ADDRESS_FRESHNESS if point is not None else NO_MATCH_FRESHNESS)
-    latitude, longitude = point if point is not None else (None, None)
+    location = _locate(address)
+    until = datetime.now(UTC) + (ADDRESS_FRESHNESS if location is not None else NO_MATCH_FRESHNESS)
+    latitude, longitude = location.point if location is not None else (None, None)
+    accuracy = location.accuracy if location is not None else "exact"
     db.execute(
         """
-        INSERT INTO workshop_map_cache (address_hash, latitude, longitude, location_until)
-        VALUES (%s, %s, %s, %s)
+        INSERT INTO workshop_map_cache (address_hash, latitude, longitude, location_until, accuracy)
+        VALUES (%s, %s, %s, %s, %s)
         ON CONFLICT (address_hash) DO UPDATE SET latitude = EXCLUDED.latitude,
             longitude = EXCLUDED.longitude, location_until = EXCLUDED.location_until,
-            preview_png = NULL, preview_until = NULL, retry_after = NULL
+            accuracy = EXCLUDED.accuracy, preview_png = NULL, preview_until = NULL, retry_after = NULL
         """,
-        (address_hash, latitude, longitude, until),
+        (address_hash, latitude, longitude, until, accuracy),
     )
     db.execute(
         """
@@ -159,7 +169,7 @@ def _cached_location(
         """,
         (address_hash,),
     )
-    return point, until
+    return location, until
 
 
 def _point(latitude: float, longitude: float) -> Point | None:
@@ -180,8 +190,8 @@ def _terms(value: object) -> tuple[str, ...]:
 def _exact_photon_point(feature: object, query: tuple[str, ...]) -> Point | None:
     if not isinstance(feature, dict):
         return None
-    properties, geometry = feature.get("properties"), feature.get("geometry")
-    if not isinstance(properties, dict) or not isinstance(geometry, dict) or geometry.get("type") != "Point":
+    properties = feature.get("properties")
+    if not isinstance(properties, dict):
         return None
 
     street, house = _terms(properties.get("street")), _terms(properties.get("housenumber"))
@@ -203,6 +213,42 @@ def _exact_photon_point(feature: object, query: tuple[str, ...]) -> Point | None
             break
     if not valid_address:
         return None
+    return _geometry_point(feature.get("geometry"))
+
+
+def _locality_photon_candidate(feature: object, query: tuple[str, ...]) -> tuple[int, Point] | None:
+    if not isinstance(feature, dict):
+        return None
+    properties = feature.get("properties")
+    if not isinstance(properties, dict) or properties.get("type") != "city":
+        return None
+
+    # Prefer a mapped settlement over its administrative boundary. Neighborhoods,
+    # hamlets and businesses can share the town's name and department.
+    key, value = properties.get("osm_key"), properties.get("osm_value")
+    if key == "place" and value in SETTLEMENT_TAGS:
+        priority = 0
+    elif key == "boundary" and value == "administrative":
+        priority = 1
+    else:
+        return None
+
+    name = _terms(properties.get("name"))
+    if not name or query[:len(name)] != name:
+        return None
+    tail = query[len(name):]
+    country = _terms(properties.get("country"))
+    county, state = (_terms(properties.get(field)) for field in ("county", "state"))
+    regions = (county, state, county + state)
+    if not any(region and tail in (region, region + country) for region in regions):
+        return None
+    point = _geometry_point(feature.get("geometry"))
+    return (priority, point) if point is not None else None
+
+
+def _geometry_point(geometry: object) -> Point | None:
+    if not isinstance(geometry, dict) or geometry.get("type") != "Point":
+        return None
     coordinates = geometry.get("coordinates")
     if not isinstance(coordinates, list) or len(coordinates) != 2 or any(
         type(coordinate) not in (int, float) for coordinate in coordinates
@@ -211,17 +257,20 @@ def _exact_photon_point(feature: object, query: tuple[str, ...]) -> Point | None
     return _point(coordinates[1], coordinates[0])
 
 
-def _locate(address: str) -> Point | None:
+def _locate(address: str) -> Location | None:
     coordinates = COORDINATE_PAIR.fullmatch(address)
     if coordinates:
-        return _point(float(coordinates[1]), float(coordinates[2]))
+        point = _point(float(coordinates[1]), float(coordinates[2]))
+        return Location(point) if point is not None else None
     if os.environ.get("EDMOTOR_PHOTON_GEOCODING", "1") == "0":
         return None
 
     query = _terms(address)
-    if not any(term[0].isdigit() for term in query):
+    if len(query) < 2:
         return None
-    path = "/api/?" + urlencode({"q": address, "limit": 5, "layer": "house", "dedupe": 0})
+    house_search = any(term[0].isdigit() for term in query)
+    layer = "house" if house_search else "city"
+    path = "/api/?" + urlencode({"q": address, "limit": 5, "layer": layer, "dedupe": 0})
     status, _, body = _provider_get(PHOTON_HOST, path, {}, 128 * 1024)
     if status != 200:
         raise MapProviderUnavailable()
@@ -231,8 +280,19 @@ def _locate(address: str) -> Point | None:
         raise MapProviderUnavailable() from error
     if not isinstance(result, dict) or not isinstance(result.get("features"), list):
         raise MapProviderUnavailable()
-    points = {point for feature in result["features"][:5] if (point := _exact_photon_point(feature, query)) is not None}
-    return points.pop() if len(points) == 1 else None
+    features = result["features"][:5]
+    if house_search:
+        points = {point for feature in features if (point := _exact_photon_point(feature, query)) is not None}
+        return Location(points.pop()) if len(points) == 1 else None
+
+    candidates = {
+        candidate for feature in features if (candidate := _locality_photon_candidate(feature, query)) is not None
+    }
+    if not candidates:
+        return None
+    priority = min(rank for rank, _ in candidates)
+    points = {point for rank, point in candidates if rank == priority}
+    return Location(points.pop(), "approximate") if len(points) == 1 else None
 
 
 def _provider_get(host: str, path: str, headers: dict[str, str], limit: int) -> tuple[int, dict[str, str], bytes]:
@@ -276,7 +336,8 @@ def _fetch_tile(key: TileKey, previous: Tile | None) -> Tile:
         headers["If-None-Match"] = previous.etag
     if previous is not None and previous.last_modified:
         headers["If-Modified-Since"] = previous.last_modified
-    status, response, png = _provider_get(TILE_HOST, f"/{ZOOM}/{key[0]}/{key[1]}.png", headers, TILE_LIMIT)
+    zoom, column, row = key
+    status, response, png = _provider_get(TILE_HOST, f"/{zoom}/{column}/{row}.png", headers, TILE_LIMIT)
     fresh_until, cacheable = _tile_timing(response, datetime.now(UTC))
     if status == 304 and previous is not None:
         return Tile(
@@ -300,7 +361,10 @@ def _viewport_tiles(db: Database, keys: set[TileKey]) -> dict[TileKey, Tile]:
     tiles, stale = {}, {}
     for key in keys:
         row = db.execute(
-            "SELECT png, fresh_until, etag, last_modified FROM workshop_map_tiles WHERE tile_x = %s AND tile_y = %s",
+            """
+            SELECT png, fresh_until, etag, last_modified FROM workshop_map_tiles
+            WHERE zoom = %s AND tile_x = %s AND tile_y = %s
+            """,
             key,
         ).fetchone()
         tile = Tile(**row) if row is not None else None
@@ -320,13 +384,13 @@ def _viewport_tiles(db: Database, keys: set[TileKey]) -> dict[TileKey, Tile]:
                 continue
             tiles[key] = tile
             if not tile.cacheable:
-                db.execute("DELETE FROM workshop_map_tiles WHERE tile_x = %s AND tile_y = %s", key)
+                db.execute("DELETE FROM workshop_map_tiles WHERE zoom = %s AND tile_x = %s AND tile_y = %s", key)
                 continue
             db.execute(
                 """
-                INSERT INTO workshop_map_tiles (tile_x, tile_y, png, fresh_until, etag, last_modified)
-                VALUES (%s, %s, %s, %s, %s, %s)
-                ON CONFLICT (tile_x, tile_y) DO UPDATE SET png = EXCLUDED.png, fresh_until = EXCLUDED.fresh_until,
+                INSERT INTO workshop_map_tiles (zoom, tile_x, tile_y, png, fresh_until, etag, last_modified)
+                VALUES (%s, %s, %s, %s, %s, %s, %s)
+                ON CONFLICT (zoom, tile_x, tile_y) DO UPDATE SET png = EXCLUDED.png, fresh_until = EXCLUDED.fresh_until,
                     etag = EXCLUDED.etag, last_modified = EXCLUDED.last_modified
                 """,
                 (*key, tile.png, tile.fresh_until, tile.etag, tile.last_modified),
@@ -337,9 +401,11 @@ def _viewport_tiles(db: Database, keys: set[TileKey]) -> dict[TileKey, Tile]:
     return tiles
 
 
-def _compose_map(db: Database, point: Point) -> tuple[bytes, datetime]:
-    latitude, longitude = point
-    world = TILE_COUNT * TILE_SIDE
+def _compose_map(db: Database, location: Location) -> tuple[bytes, datetime]:
+    latitude, longitude = location.point
+    zoom = LOCALITY_ZOOM if location.accuracy == "approximate" else EXACT_ZOOM
+    tile_count = 2 ** zoom
+    world = tile_count * TILE_SIDE
     left = round((longitude + 180) / 360 * world - SOURCE_WIDTH / 2)
     top = round((1 - math.asinh(math.tan(math.radians(latitude))) / math.pi) * world / 2 - SOURCE_HEIGHT / 2)
     positions = [
@@ -347,10 +413,10 @@ def _compose_map(db: Database, point: Point) -> tuple[bytes, datetime]:
         for col in range(left // TILE_SIDE, (left + SOURCE_WIDTH - 1) // TILE_SIDE + 1)
         for row in range(top // TILE_SIDE, (top + SOURCE_HEIGHT - 1) // TILE_SIDE + 1)
     ]
-    tiles = _viewport_tiles(db, {(col % TILE_COUNT, row) for col, row in positions})
+    tiles = _viewport_tiles(db, {(zoom, col % tile_count, row) for col, row in positions})
     with Image.new("RGB", (SOURCE_WIDTH, SOURCE_HEIGHT)) as viewport:
         for col, row in positions:
-            with Image.open(BytesIO(tiles[(col % TILE_COUNT, row)].png), formats=["PNG"]) as tile:
+            with Image.open(BytesIO(tiles[(zoom, col % tile_count, row)].png), formats=["PNG"]) as tile:
                 viewport.paste(tile.convert("RGB"), (col * TILE_SIDE - left, row * TILE_SIDE - top))
         with viewport.resize(MAP_SIZE, Image.Resampling.LANCZOS) as resized, BytesIO() as output:
             resized.save(output, format="PNG", optimize=True)

@@ -516,6 +516,7 @@ def test_workshop_map_uses_only_the_current_address_and_revalidates_tiles(accoun
     assert first.headers["cache-control"] == "no-store"
     assert first.headers["X-EdMotor-Map-Address"] == hashlib.sha256(address.encode()).hexdigest()
     assert first.headers["X-EdMotor-Map-Point"] == "4.5980770,-74.0760470"
+    assert first.headers["X-EdMotor-Map-Accuracy"] == "exact"
     with Image.open(BytesIO(first.content)) as preview:
         assert preview.size == (640, 320)
         assert preview.getpixel((320, 160)) == (52, 152, 219)
@@ -562,8 +563,10 @@ def test_workshop_map_refuses_ambiguous_addresses_and_recognizes_exact_street_fo
     assert api.get(WORKSHOP_MAP, headers=owner).status_code == 404
     assert len(requests) == 1
     del features[2]
-    assert workshop_maps._locate(address) == (4.6, -74.07)
+    assert workshop_maps._locate(address) == workshop_maps.Location((4.6, -74.07))
     assert len(requests) == 2
+    del features[1]
+    assert workshop_maps._locate(address) is None
 
     def temporarily_unavailable(host, path, headers, limit):
         assert host == workshop_maps.TILE_HOST
@@ -578,3 +581,74 @@ def test_workshop_map_refuses_ambiguous_addresses_and_recognizes_exact_street_fo
     failed_request_count = len(requests)
     assert api.get(WORKSHOP_MAP, headers=owner).status_code == 503
     assert len(requests) == failed_request_count
+
+
+def test_workshop_map_shows_an_approximate_locality_and_ignores_unrelated_matches(accounts, monkeypatch):
+    api, owner, customer, other = accounts
+    monkeypatch.setenv("EDMOTOR_PHOTON_GEOCODING", "1")
+    address = "Buesaco nariño"
+    assert api.put(WORKSHOP_PROFILE, headers=owner, json={"address": address}).status_code == 200
+    town = {
+        "properties": {
+            "type": "city", "osm_key": "place", "osm_value": "town", "name": "Buesaco",
+            "county": "Juanambú", "state": "Nariño", "country": "Colombia",
+        },
+        "geometry": {"type": "Point", "coordinates": [-77.156619, 1.384101]},
+    }
+
+    def alternative(coordinates, **properties):
+        return {
+            "properties": {**town["properties"], **properties},
+            "geometry": {"type": "Point", "coordinates": coordinates},
+        }
+
+    features = [
+        alternative([-77.0679001, 1.6572237], type="district", osm_value="hamlet", county="Colón (Génova)"),
+        alternative([-77.7, 1.3], state="Otro departamento"),
+        alternative([-77.2, 1.2], osm_key="boundary", osm_value="administrative"),
+        town,
+    ]
+    with Image.new("RGB", (256, 256), "#4a8856") as tile, BytesIO() as output:
+        tile.save(output, format="PNG")
+        png = output.getvalue()
+    lookups, tiles = [], []
+
+    def provider(host, path, headers, limit):
+        if host == workshop_maps.PHOTON_HOST:
+            assert "layer=city" in path
+            lookups.append(path)
+            return 200, {}, json.dumps({"features": features}).encode()
+        assert host == workshop_maps.TILE_HOST and path.startswith("/14/")
+        tiles.append(path)
+        return 200, {"content-type": "image/png", "cache-control": "max-age=1800"}, png
+
+    monkeypatch.setattr(workshop_maps, "_provider_get", provider)
+    preview = api.get(WORKSHOP_MAP, headers=customer)
+    assert preview.status_code == 200
+    assert preview.headers["X-EdMotor-Map-Address"] == hashlib.sha256(address.encode()).hexdigest()
+    assert preview.headers["X-EdMotor-Map-Point"] == "1.3841010,-77.1566190"
+    assert preview.headers["X-EdMotor-Map-Accuracy"] == "approximate"
+    with Image.open(BytesIO(preview.content)) as image:
+        assert image.size == (640, 320)
+        assert image.getpixel((320, 160)) == (74, 136, 86)
+    tile_count = len(tiles)
+    assert 1 <= tile_count <= 6
+
+    cached = api.get(WORKSHOP_MAP, headers=other)
+    assert cached.headers["X-EdMotor-Map-Accuracy"] == "approximate"
+    assert cached.content == preview.content
+    assert len(lookups) == 1 and len(tiles) == tile_count
+
+    with open_database() as db:
+        db.execute("UPDATE workshop_map_cache SET preview_until = now() - interval '1 second'")
+    reconstituted = api.get(WORKSHOP_MAP, headers=customer)
+    assert reconstituted.headers["X-EdMotor-Map-Accuracy"] == "approximate"
+    assert reconstituted.content == preview.content
+    assert len(lookups) == 1 and len(tiles) == tile_count
+
+    ambiguous_address = "Buesaco, Nariño, Colombia"
+    features.append(alternative([-77.3, 1.8]))
+    assert api.put(WORKSHOP_PROFILE, headers=owner, json={"address": ambiguous_address}).status_code == 200
+    assert api.get(WORKSHOP_MAP, headers=customer).status_code == 404
+    assert api.get(WORKSHOP_MAP, headers=other).status_code == 404
+    assert len(lookups) == 2 and len(tiles) == tile_count

@@ -109,15 +109,17 @@ def read_workshop_map(db: Db, _user: Actor) -> Response:
     address = _current_address(db)
     if address is None:
         raise HTTPException(404, "El taller todavía no ha publicado su dirección.")
-    png, point, address_hash = workshop_map(db, address)
+    png, location, address_hash = workshop_map(db, address)
     if _current_address(db) != address:
         raise HTTPException(409, "El taller actualizó su dirección. Vuelve a cargar su perfil.")
+    latitude, longitude = location.point
     return Response(
         png,
         media_type="image/png",
         headers={
             "X-EdMotor-Map-Address": address_hash,
-            "X-EdMotor-Map-Point": f"{point[0]:.7f},{point[1]:.7f}",
+            "X-EdMotor-Map-Point": f"{latitude:.7f},{longitude:.7f}",
+            "X-EdMotor-Map-Accuracy": location.accuracy,
             "X-Content-Type-Options": "nosniff",
         },
     )

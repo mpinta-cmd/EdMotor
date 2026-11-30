@@ -49,6 +49,33 @@ class OnlineNavigationTest {
     }
 
     @Test
+    fun authenticatingFromProfileOpensHomeForAnyAccount() {
+        val profile = OnlineNavigation().open(Routes.ACCOUNT_PROFILE)
+        val resolved = OnlineSessionResolution.RESOLVED
+        for (entry in listOf(AccessEntry.PROFILE, AccessEntry.PROFILE_REGISTER)) {
+            assertEquals(profile, profile.forSession(resolved, null, hasProduct = false, accessEntry = entry))
+            assertEquals(OnlineNavigation(), profile.forSession(resolved, UserRole.CLIENT.name, hasProduct = false, accessEntry = entry))
+            assertEquals(OnlineNavigation(), profile.forSession(resolved, UserRole.WORKSHOP.name, hasProduct = false, accessEntry = entry))
+        }
+        assertEquals(profile, profile.forSession(resolved, UserRole.CLIENT.name, hasProduct = false))
+    }
+
+    @Test
+    fun authenticatingForASpecificActionKeepsItsDestination() {
+        val destinations = mapOf(
+            AccessEntry.CART to OnlineNavigation().open(Routes.CAR).open(CHECKOUT_ROUTE),
+            AccessEntry.APPOINTMENTS to OnlineNavigation(Routes.APPOINTMENTS),
+            AccessEntry.GARAGE to OnlineNavigation(Routes.PROFILE)
+        )
+        for ((entry, destination) in destinations) {
+            assertEquals(
+                destination,
+                destination.forSession(OnlineSessionResolution.RESOLVED, UserRole.CLIENT.name, hasProduct = false, accessEntry = entry)
+            )
+        }
+    }
+
+    @Test
     fun leavingTheReceiptDoesNotReopenTheCompletedCheckout() {
         val orders = OnlineNavigation(PURCHASE_RECEIPT_ROUTE).back()
         assertEquals(Routes.ORDER_MANAGEMENT, orders.route)

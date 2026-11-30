@@ -147,14 +147,6 @@ private fun OnlineEdMotor(
     )
 }
 
-private enum class AccessEntry(val reason: String? = null) {
-    PROFILE,
-    PROFILE_REGISTER,
-    CART("Crea tu perfil de cliente o inicia sesión para finalizar tu compra. Tu carrito se conserva."),
-    APPOINTMENTS("Crea tu perfil de cliente o inicia sesión para solicitar una cita y consultar su estado."),
-    GARAGE("Crea tu perfil de cliente para guardar tus vehículos y consultar su historial.")
-}
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun OnlineWorkspace(
@@ -208,7 +200,7 @@ private fun OnlineWorkspace(
     val screenState = key(screenSessionVersion) { rememberSaveableStateHolder() }
     val cartCount = state.cart.values.sumOf { it.toLong() }
     val sessionResolved = state.sessionResolution == OnlineSessionResolution.RESOLVED
-    val activeNavigation = navigation.forSession(state.sessionResolution, user?.role, detailProductId != null)
+    val activeNavigation = navigation.forSession(state.sessionResolution, user?.role, detailProductId != null, accessEntry)
     val activeRoute = activeNavigation.route
     val waitingForSession = !sessionResolved && requiresVerifiedSession(activeRoute)
     val inProductDetail = activeRoute == Routes.PRODUCT_DETAIL

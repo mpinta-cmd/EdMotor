@@ -8,6 +8,14 @@ internal const val CHECKOUT_ROUTE = "finalizarCompra"
 internal const val PURCHASE_RECEIPT_ROUTE = "compraConfirmada"
 private const val RETIRED_RATINGS_ROUTE = "Calificar"
 
+internal enum class AccessEntry(val reason: String? = null) {
+    PROFILE,
+    PROFILE_REGISTER,
+    CART("Crea tu perfil de cliente o inicia sesión para finalizar tu compra. Tu carrito se conserva."),
+    APPOINTMENTS("Crea tu perfil de cliente o inicia sesión para solicitar una cita y consultar su estado."),
+    GARAGE("Crea tu perfil de cliente para guardar tus vehículos y consultar su historial.")
+}
+
 internal data class OnlineNavigation(
     val route: String = Routes.HOME,
     val origins: List<String> = emptyList()
@@ -32,7 +40,8 @@ internal data class OnlineNavigation(
     fun forSession(
         resolution: OnlineSessionResolution,
         role: String?,
-        hasProduct: Boolean
+        hasProduct: Boolean,
+        accessEntry: AccessEntry? = null
     ): OnlineNavigation {
         val restored = when {
             route == RETIRED_RATINGS_ROUTE -> OnlineNavigation()
@@ -42,6 +51,9 @@ internal data class OnlineNavigation(
             else -> this
         }
         if (resolution != OnlineSessionResolution.RESOLVED) return restored
+        if (role != null && (accessEntry == AccessEntry.PROFILE || accessEntry == AccessEntry.PROFILE_REGISTER)) {
+            return OnlineNavigation()
+        }
         val destination = allowedRoute(restored.route, role, hasProduct)
         val history = restored.origins.filter { it != destination && allowedRoute(it, role, hasProduct) == it }
         return OnlineNavigation(destination, history)

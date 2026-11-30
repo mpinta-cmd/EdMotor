@@ -48,8 +48,12 @@ internal data class OnlineWorkshopMapPreviewState(
     val address: String? = null,
     val image: ByteArray? = null,
     val point: String? = null,
-    val loading: Boolean = false
+    val loading: Boolean = false,
+    val approximate: Boolean = false
 )
+
+internal fun OnlineWorkshopMapPreviewState.destinationFor(address: String): String =
+    point?.takeIf { this.address == address && !approximate } ?: address
 
 internal fun workshopAddressDigest(address: String): String =
     MessageDigest.getInstance("SHA-256").digest(address.toByteArray(Charsets.UTF_8))
@@ -110,6 +114,20 @@ internal fun OnlineWorkshopMapPreview(
                 modifier = Modifier.align(Alignment.Center).offset(y = (-14).dp).size(43.dp),
                 tint = Color(0xFFE44638)
             )
+            if (current?.approximate == true) {
+                Surface(
+                    modifier = Modifier.align(Alignment.TopStart).padding(10.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    color = colors.surface.copy(alpha = 0.96f),
+                    contentColor = colors.onSurface
+                ) {
+                    Text(
+                        "Ubicación aproximada",
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                }
+            }
             Surface(
                 modifier = Modifier.align(Alignment.TopEnd).padding(10.dp),
                 shape = RoundedCornerShape(12.dp),

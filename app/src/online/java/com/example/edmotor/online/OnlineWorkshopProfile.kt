@@ -110,8 +110,7 @@ internal fun OnlineWorkshopProfilePane(
             if (details != null) {
                 WorkshopContactCard(details.phone) { phone -> openAppointmentContact(context, phone, viaWhatsApp = false) }
                 WorkshopLocationCard(details.address, mapPreview, onLoadMap) { address ->
-                    val destination = mapPreview.point?.takeIf { mapPreview.address == address } ?: address
-                    openWorkshopMap(context, destination)
+                    openWorkshopMap(context, mapPreview.destinationFor(address))
                 }
             }
 
