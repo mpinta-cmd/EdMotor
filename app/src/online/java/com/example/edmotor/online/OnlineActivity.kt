@@ -591,7 +591,7 @@ private fun OnlineWorkspace(
                         }
                     }
                     else -> {
-                        val voiceSearch = rememberOnlineVoiceSearch()
+                        val voiceSearch = rememberOnlineVoiceSearch(catalogAvailable = catalogAvailable)
                         when {
                             state.configurationError != null && !state.hasReferenceCatalog ->
                                 OnlineConnectionNotice(state.configurationError)
@@ -618,7 +618,7 @@ private fun OnlineWorkspace(
                             )
                         }
                         if (activeRoute == Routes.HOME && client && sessionResolved && !profileMenu && !showNotificationSettings &&
-                            accessEntry == null && voiceSearch.draft == null && voiceSearch.error == null
+                            accessEntry == null && !voiceSearch.isDictating && voiceSearch.error == null
                         ) {
                             val pending = pendingRatingPrompts(state.eligibleRatings, postponedRatings)
                             val rating = pending.activeRatingPrompt(shownRatingKey, state.busy)

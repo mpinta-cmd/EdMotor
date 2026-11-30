@@ -214,9 +214,9 @@ internal fun OnlineCatalogScreen(
     }
 
     val density = LocalDensity.current
-    val keyboardVisible = WindowInsets.ime.getBottom(density) > 0
+    val keepSearchVisible = WindowInsets.ime.getBottom(density) > 0 || voiceSearch.isListening
     val atCatalogStart by remember(gridState) { derivedStateOf { !gridState.canScrollBackward } }
-    val latestKeyboardVisible by rememberUpdatedState(keyboardVisible)
+    val latestKeepSearchVisible by rememberUpdatedState(keepSearchVisible)
     val canHideBars by rememberUpdatedState(products.size > 2)
     val motion = remember(density) {
         with(density) { OnlineCatalogScrollMotion(travelPx = 108.dp.toPx(), flingVelocityPx = 360.dp.toPx()) }
@@ -224,7 +224,7 @@ internal fun OnlineCatalogScreen(
     val catalogScroll = remember(gridState, motion, barsTarget) {
         object : NestedScrollConnection {
             override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                if (source == NestedScrollSource.UserInput && !latestKeyboardVisible) {
+                if (source == NestedScrollSource.UserInput && !latestKeepSearchVisible) {
                     barsTarget.floatValue = motion.drag(
                         fraction = barsTarget.floatValue,
                         consumedY = consumed.y,
@@ -236,7 +236,7 @@ internal fun OnlineCatalogScreen(
             }
 
             override suspend fun onPreFling(available: Velocity): Velocity {
-                if (!latestKeyboardVisible) {
+                if (!latestKeepSearchVisible) {
                     barsTarget.floatValue = motion.settle(barsTarget.floatValue, available.y)
                 }
                 return Velocity.Zero
@@ -248,8 +248,8 @@ internal fun OnlineCatalogScreen(
         previouslyHadFavorites = hasFavorites
         if (!hasFavorites && chosenCategory == FAVORITES_FILTER_KEY) chosenCategory = null
     }
-    LaunchedEffect(atCatalogStart, keyboardVisible, products.size <= 2) {
-        if (atCatalogStart || keyboardVisible || products.size <= 2) {
+    LaunchedEffect(atCatalogStart, keepSearchVisible, products.size <= 2) {
+        if (atCatalogStart || keepSearchVisible || products.size <= 2) {
             barsTarget.floatValue = 0f
         }
     }
@@ -347,7 +347,7 @@ internal fun OnlineCatalogScreen(
                         OnlineListNote(message)
                         if (hasFilters) {
                             TextButton(onClick = {
-                                voiceSearch.query = ""
+                                voiceSearch.editQuery("")
                                 chosenCategory = null
                                 selectedVehicleBrand = null
                                 selectedVehicleModel = null

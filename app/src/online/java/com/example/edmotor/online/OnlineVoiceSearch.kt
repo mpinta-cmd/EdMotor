@@ -1,93 +1,263 @@
 package com.example.edmotor.online
 
+import android.Manifest
 import android.app.Activity
 import android.content.ActivityNotFoundException
-import android.content.Intent
 import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.edmotor.ui.components.EdMotorBottomSheet
 
 private const val NO_VOICE_RESULT = "No se reconoció una búsqueda. Puedes volver a dictarla o escribirla."
+private const val NO_MIC_PERMISSION = "Permite usar el micrófono para dictar una búsqueda. También puedes escribir el repuesto."
+private const val VOICE_UNAVAILABLE =
+    "La búsqueda por voz no está disponible en este dispositivo. Puedes escribir el repuesto."
+private const val VOICE_INTERRUPTED = "El dictado se interrumpió. Inténtalo de nuevo o escribe el repuesto."
 
 @Stable
 internal class OnlineVoiceSearchState(
     queryState: MutableState<String>,
-    draftState: MutableState<String?>,
     errorState: MutableState<String?>,
-    private val recognizer: ActivityResultLauncher<Intent>
+    pendingResultState: MutableState<String?>,
+    waitingPermissionState: MutableState<Boolean>,
+    waitingSystemState: MutableState<Boolean>,
+    private val nativeRecognizer: OnlineVoiceRecognizer
 ) {
     var query by queryState
-    var draft by draftState
+        private set
     var error by errorState
+        private set
+    private var pendingResult by pendingResultState
+    private var waitingPermission by waitingPermissionState
+    private var waitingSystem by waitingSystemState
+    var isListening by mutableStateOf(false)
+        private set
+    val isDictating: Boolean
+        get() = isListening || waitingPermission || waitingSystem || pendingResult != null
 
-    fun startRecognition() {
+    private var catalogAvailable = false
+    private var attempt = 0
+    private var stopRequested = false
+    private var askPermission: () -> Unit = {}
+    private var openSystemRecognizer: () -> Unit = {}
+
+    fun connectLaunchers(requestPermission: () -> Unit, launchSystemRecognition: () -> Unit) {
+        askPermission = requestPermission
+        openSystemRecognizer = launchSystemRecognition
+    }
+
+    fun setCatalogAvailable(available: Boolean) {
+        catalogAvailable = available
+        if (!available) {
+            cancelInlineRecognition()
+        } else {
+            pendingResult?.let {
+                query = it
+                pendingResult = null
+            }
+        }
+    }
+
+    fun editQuery(value: String) {
+        cancelInlineRecognition()
+        query = value
+    }
+
+    fun dismissError() {
         error = null
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "es-CO")
-            .putExtra(RecognizerIntent.EXTRA_PROMPT, "Di el repuesto que buscas")
-            .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+    }
+
+    fun toggleRecognition() {
+        if (isListening) {
+            if (!stopRequested) {
+                stopRequested = true
+                nativeRecognizer.stop()
+            }
+            return
+        }
+        if (!catalogAvailable || isDictating) return
+        error = null
+        when {
+            !nativeRecognizer.isAvailable -> launchSystemRecognizer()
+            nativeRecognizer.hasPermission -> startInlineRecognition()
+            else -> {
+                waitingPermission = true
+                try {
+                    askPermission()
+                } catch (_: SecurityException) {
+                    waitingPermission = false
+                    error = NO_MIC_PERMISSION
+                }
+            }
+        }
+    }
+
+    fun onPermissionResult(granted: Boolean) {
+        if (!waitingPermission) return
+        waitingPermission = false
+        if (!catalogAvailable) return
+        if (granted) startInlineRecognition()
+        else error = NO_MIC_PERMISSION
+    }
+
+    fun onSystemResult(resultCode: Int, words: List<String>?) {
+        if (!waitingSystem) return
+        waitingSystem = false
+        when (resultCode) {
+            Activity.RESULT_OK -> {
+                val text = words.firstVoiceQuery()
+                when {
+                    text == null -> error = NO_VOICE_RESULT
+                    catalogAvailable -> query = text
+                    else -> pendingResult = text
+                }
+            }
+            Activity.RESULT_CANCELED -> Unit
+            RecognizerIntent.RESULT_NO_MATCH -> error = NO_VOICE_RESULT
+            else -> error = VOICE_INTERRUPTED
+        }
+    }
+
+    fun cancelInlineRecognition() {
+        if (!isListening) return
+        attempt++
+        isListening = false
+        nativeRecognizer.cancel()
+    }
+
+    private fun launchSystemRecognizer() {
+        if (!catalogAvailable) return
+        waitingSystem = true
         try {
-            recognizer.launch(intent)
+            openSystemRecognizer()
         } catch (_: ActivityNotFoundException) {
-            error = "La búsqueda por voz no está disponible en este dispositivo. Puedes escribir el repuesto."
+            waitingSystem = false
+            error = VOICE_UNAVAILABLE
         } catch (_: SecurityException) {
-            error = "No se pudo abrir el micrófono. Puedes escribir el repuesto."
+            waitingSystem = false
+            error = NO_MIC_PERMISSION
+        }
+    }
+
+    private fun startInlineRecognition() {
+        val current = ++attempt
+        var receivedPartial = false
+        stopRequested = false
+        isListening = true
+
+        val started = nativeRecognizer.start(
+            onPartial = { text ->
+                if (attempt == current && isListening && catalogAvailable && text.isNotBlank()) {
+                    receivedPartial = true
+                    query = text.trim()
+                }
+            },
+            onResult = { text ->
+                if (attempt == current && isListening) {
+                    isListening = false
+                    if (catalogAvailable) {
+                        if (!text.isNullOrBlank()) query = text.trim()
+                        else if (!receivedPartial) error = NO_VOICE_RESULT
+                    }
+                }
+            },
+            onError = { code ->
+                if (attempt == current && isListening) {
+                    isListening = false
+                    if (catalogAvailable && !receivedPartial) handleRecognitionError(code)
+                }
+            }
+        )
+        if (!started && attempt == current && isListening) {
+            isListening = false
+            launchSystemRecognizer()
+        }
+    }
+
+    private fun handleRecognitionError(code: Int) {
+        when (code) {
+            SpeechRecognizer.ERROR_CLIENT,
+            SpeechRecognizer.ERROR_SERVER_DISCONNECTED,
+            SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED,
+            SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE -> launchSystemRecognizer()
+            SpeechRecognizer.ERROR_NO_MATCH,
+            SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> error = NO_VOICE_RESULT
+            SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> error = NO_MIC_PERMISSION
+            else -> error = VOICE_INTERRUPTED
         }
     }
 }
 
 @Composable
-internal fun rememberOnlineVoiceSearch(): OnlineVoiceSearchState {
+internal fun rememberOnlineVoiceSearch(
+    catalogAvailable: Boolean = true,
+    nativeRecognizer: OnlineVoiceRecognizer? = null
+): OnlineVoiceSearchState {
+    val context = LocalContext.current.applicationContext
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val recognizer = nativeRecognizer ?: remember(context) { AndroidOnlineVoiceRecognizer(context) }
     val query = rememberSaveable { mutableStateOf("") }
-    val draft = rememberSaveable { mutableStateOf<String?>(null) }
     val error = rememberSaveable { mutableStateOf<String?>(null) }
-    val recognizer = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        when (result.resultCode) {
-            Activity.RESULT_OK -> {
-                draft.value = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
-                    ?.firstOrNull { it.isNotBlank() }?.trim()
-                if (draft.value == null) error.value = NO_VOICE_RESULT
-            }
-            Activity.RESULT_CANCELED -> Unit
-            RecognizerIntent.RESULT_NO_MATCH -> error.value = NO_VOICE_RESULT
-            else -> error.value = "El reconocimiento de voz se interrumpió. Inténtalo de nuevo o escribe tu búsqueda."
+    val pendingResult = rememberSaveable { mutableStateOf<String?>(null) }
+    val waitingPermission = rememberSaveable { mutableStateOf(false) }
+    val waitingSystem = rememberSaveable { mutableStateOf(false) }
+    val state = remember(recognizer, query, error, pendingResult, waitingPermission, waitingSystem) {
+        OnlineVoiceSearchState(query, error, pendingResult, waitingPermission, waitingSystem, recognizer)
+    }
+    val systemLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        state.onSystemResult(it.resultCode, it.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS))
+    }
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        state.onPermissionResult(it)
+    }
+    SideEffect {
+        state.connectLaunchers(
+            requestPermission = { permissionLauncher.launch(Manifest.permission.RECORD_AUDIO) },
+            launchSystemRecognition = { systemLauncher.launch(voiceRecognitionIntent(partialResults = false)) }
+        )
+        state.setCatalogAvailable(catalogAvailable)
+    }
+    DisposableEffect(state, lifecycle) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) state.cancelInlineRecognition()
+        }
+        lifecycle.addObserver(observer)
+        onDispose {
+            lifecycle.removeObserver(observer)
+            state.cancelInlineRecognition()
         }
     }
-    return remember(query, draft, error, recognizer) {
-        OnlineVoiceSearchState(query, draft, error, recognizer)
-    }
+    return state
 }
 
 @Composable
@@ -95,22 +265,20 @@ internal fun OnlineVoiceSearchField(voiceSearch: OnlineVoiceSearchState) {
     val focus = LocalFocusManager.current
     OutlinedTextField(
         value = voiceSearch.query,
-        onValueChange = { voiceSearch.query = it },
+        onValueChange = voiceSearch::editQuery,
         modifier = Modifier.fillMaxWidth(),
         label = { Text("Buscar repuestos") },
         leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
         trailingIcon = {
-            TextButton(
-                onClick = {
-                    focus.clearFocus()
-                    voiceSearch.startRecognition()
-                },
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(Icons.Outlined.Mic, contentDescription = null, modifier = Modifier.size(20.dp))
-                    Text("Buscar por voz", style = MaterialTheme.typography.labelSmall)
-                }
+            IconButton(onClick = {
+                focus.clearFocus()
+                voiceSearch.toggleRecognition()
+            }) {
+                Icon(
+                    Icons.Outlined.Mic,
+                    contentDescription = if (voiceSearch.isListening) "Detener dictado" else "Buscar por voz",
+                    tint = if (voiceSearch.isListening) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                )
             }
         },
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
@@ -121,40 +289,12 @@ internal fun OnlineVoiceSearchField(voiceSearch: OnlineVoiceSearchState) {
 
 @Composable
 internal fun OnlineVoiceSearchDialogs(voiceSearch: OnlineVoiceSearchState) {
-    voiceSearch.draft?.let { text ->
-        val accept = {
-            voiceSearch.query = text.trim()
-            voiceSearch.draft = null
-        }
-        EdMotorBottomSheet(
-            onDismissRequest = { voiceSearch.draft = null },
-            icon = { Icon(Icons.Outlined.Mic, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
-            title = { Text("Revisa tu búsqueda") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("Puedes corregir el texto antes de buscar.")
-                    OutlinedTextField(
-                        value = text,
-                        onValueChange = { voiceSearch.draft = it },
-                        label = { Text("Texto reconocido") },
-                        modifier = Modifier.fillMaxWidth(),
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                        keyboardActions = KeyboardActions(onSearch = { if (text.isNotBlank()) accept() }),
-                        singleLine = true
-                    )
-                }
-            },
-            confirmButton = { Button(enabled = text.isNotBlank(), onClick = accept) { Text("Buscar") } },
-            dismissButton = { TextButton(onClick = { voiceSearch.draft = null }) { Text("Cancelar") } }
-        )
-    }
-
     voiceSearch.error?.let { message ->
         EdMotorBottomSheet(
-            onDismissRequest = { voiceSearch.error = null },
+            onDismissRequest = voiceSearch::dismissError,
             title = { Text("Búsqueda por voz") },
             text = { Text(message) },
-            confirmButton = { TextButton(onClick = { voiceSearch.error = null }) { Text("Entendido") } }
+            confirmButton = { TextButton(onClick = voiceSearch::dismissError) { Text("Entendido") } }
         )
     }
 }

@@ -20,12 +20,15 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
 import androidx.core.app.ActivityOptionsCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -40,40 +43,78 @@ class OnlineVoiceSearchTest {
     private lateinit var searchState: OnlineVoiceSearchState
 
     @Test
-    fun recognizedTextCanBeEditedBeforeItChangesTheSearch() {
-        showSearch {
-            ActivityResult(
-                Activity.RESULT_OK,
-                Intent().putStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS, arrayListOf("", "filtro de aceite"))
-            )
+    fun microphoneIconAppliesPartialAndFinalRecognitionDirectly() {
+        val recognizer = FakeVoiceRecognizer()
+        showSearch(recognizer)
+
+        compose.onNodeWithText("Buscar por voz").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Buscar por voz").assertIsDisplayed().performClick()
+        compose.runOnIdle {
+            assertTrue(searchState.isListening)
+            recognizer.partial("radiador")
+            assertEquals("radiador", searchState.query)
         }
+        compose.onNode(hasSetTextAction() and hasText("radiador")).assertIsDisplayed()
+        compose.onNodeWithText("Revisa tu búsqueda").assertDoesNotExist()
 
-        compose.onNodeWithText("Buscar por voz").assertIsDisplayed().performClick()
-        compose.onNodeWithText("Revisa tu búsqueda").assertIsDisplayed()
-        compose.onNodeWithText("filtro de aceite").assertIsDisplayed()
-        compose.runOnIdle { assertEquals("", searchState.query) }
+        compose.onNodeWithContentDescription("Detener dictado").assertIsDisplayed().performClick()
+        compose.runOnIdle {
+            assertEquals(1, recognizer.stopCalls)
+            recognizer.result("radiador aveo")
+            assertFalse(searchState.isListening)
+            assertEquals("radiador aveo", searchState.query)
+        }
+        compose.onNode(hasSetTextAction() and hasText("radiador aveo")).assertIsDisplayed()
+        compose.onNodeWithText("Revisa tu búsqueda").assertDoesNotExist()
 
-        compose.onNode(hasSetTextAction() and hasText("Texto reconocido")).performTextReplacement("  filtro de aire  ")
-        compose.onNodeWithText("Buscar").performClick()
+        compose.onNode(hasSetTextAction() and hasText("radiador aveo")).performTextReplacement("filtro de aire")
         compose.runOnIdle { assertEquals("filtro de aire", searchState.query) }
     }
 
     @Test
-    fun cancelingRecognitionKeepsTheCurrentSearch() {
-        showSearch { ActivityResult(Activity.RESULT_CANCELED, null) }
+    fun speechWithNoWordsKeepsTheTypedSearch() {
+        val recognizer = FakeVoiceRecognizer()
+        showSearch(recognizer)
         compose.onNode(hasSetTextAction() and hasText("Buscar repuestos")).performTextReplacement("Bombillo")
+        compose.onNodeWithContentDescription("Buscar por voz").performClick()
 
-        compose.onNodeWithText("Buscar por voz").performClick()
+        compose.runOnIdle {
+            recognizer.result(null)
+            assertFalse(searchState.isListening)
+            assertEquals("Bombillo", searchState.query)
+        }
+        compose.onNodeWithText("Revisa tu búsqueda").assertDoesNotExist()
+    }
+
+    @Test
+    fun fallbackRecognitionAppliesTheFirstNonBlankResultDirectly() {
+        showSearch(FakeVoiceRecognizer(isAvailable = false)) {
+            recognizedResult("", "filtro de aceite")
+        }
+
+        compose.onNodeWithContentDescription("Buscar por voz").performClick()
 
         compose.onNodeWithText("Revisa tu búsqueda").assertDoesNotExist()
-        compose.onNodeWithText("Bombillo").assertIsDisplayed()
+        compose.onNode(hasSetTextAction() and hasText("filtro de aceite")).assertIsDisplayed()
+        compose.runOnIdle { assertEquals("filtro de aceite", searchState.query) }
+    }
+
+    @Test
+    fun cancelingFallbackRecognitionKeepsTheCurrentSearch() {
+        showSearch(FakeVoiceRecognizer(isAvailable = false)) { ActivityResult(Activity.RESULT_CANCELED, null) }
+        compose.onNode(hasSetTextAction() and hasText("Buscar repuestos")).performTextReplacement("Bombillo")
+
+        compose.onNodeWithContentDescription("Buscar por voz").performClick()
+
+        compose.onNodeWithText("Revisa tu búsqueda").assertDoesNotExist()
+        compose.onNode(hasSetTextAction() and hasText("Bombillo")).assertIsDisplayed()
     }
 
     @Test
     fun missingRecognizerLeavesTypedSearchAvailable() {
-        showSearch { throw ActivityNotFoundException() }
+        showSearch(FakeVoiceRecognizer(isAvailable = false)) { throw ActivityNotFoundException() }
 
-        compose.onNodeWithText("Buscar por voz").performClick()
+        compose.onNodeWithContentDescription("Buscar por voz").performClick()
         compose.onNodeWithText("La búsqueda por voz no está disponible en este dispositivo. Puedes escribir el repuesto.")
             .assertIsDisplayed()
         compose.onNodeWithText("Entendido").performClick()
@@ -83,31 +124,37 @@ class OnlineVoiceSearchTest {
     }
 
     @Test
-    fun recognitionResultWaitsForInventoryUnlock() {
-        showSearch(deferResult = true) {
-            ActivityResult(
-                Activity.RESULT_OK,
-                Intent().putStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS, arrayListOf("filtro de aceite"))
-            )
+    fun fallbackRecognitionWaitsForInventoryUnlockThenAppliesWithoutAButton() {
+        showSearch(FakeVoiceRecognizer(isAvailable = false), deferResult = true) {
+            recognizedResult("filtro de aceite")
         }
         compose.onNode(hasSetTextAction() and hasText("Buscar repuestos")).performTextReplacement("Bombillo")
-        compose.onNodeWithText("Buscar por voz").performClick()
+        compose.onNodeWithContentDescription("Buscar por voz").performClick()
         compose.runOnIdle { catalogVisible = false }
         compose.onNodeWithText("Inventario bloqueado").assertIsDisplayed()
-        compose.onNodeWithText("Buscar por voz").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Buscar por voz").assertDoesNotExist()
 
         compose.runOnIdle { requireNotNull(deliverResult).invoke() }
         compose.onNodeWithText("Revisa tu búsqueda").assertDoesNotExist()
-        compose.runOnIdle { catalogVisible = true }
-
-        compose.onNodeWithText("Revisa tu búsqueda").assertIsDisplayed()
-        compose.onNodeWithText("filtro de aceite").assertIsDisplayed()
-        compose.runOnIdle { assertEquals("Bombillo", searchState.query) }
-        compose.onNodeWithText("Buscar").performClick()
+        compose.runOnIdle {
+            assertEquals("Bombillo", searchState.query)
+            catalogVisible = true
+        }
+        compose.onNodeWithText("Revisa tu búsqueda").assertDoesNotExist()
+        compose.onNode(hasSetTextAction() and hasText("filtro de aceite")).assertIsDisplayed()
         compose.runOnIdle { assertEquals("filtro de aceite", searchState.query) }
     }
 
-    private fun showSearch(deferResult: Boolean = false, response: () -> ActivityResult) {
+    private fun recognizedResult(vararg alternatives: String): ActivityResult = ActivityResult(
+        Activity.RESULT_OK,
+        Intent().putStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS, ArrayList(alternatives.toList()))
+    )
+
+    private fun showSearch(
+        recognizer: OnlineVoiceRecognizer,
+        deferResult: Boolean = false,
+        response: () -> ActivityResult = { error("El dictado nativo no debería abrir otra pantalla.") }
+    ) {
         val owner = object : ActivityResultRegistryOwner {
             override val activityResultRegistry = object : ActivityResultRegistry() {
                 override fun <I, O> onLaunch(
@@ -134,7 +181,7 @@ class OnlineVoiceSearchTest {
         compose.setContent {
             MaterialTheme {
                 CompositionLocalProvider(LocalActivityResultRegistryOwner provides owner) {
-                    val voiceSearch = rememberOnlineVoiceSearch()
+                    val voiceSearch = rememberOnlineVoiceSearch(catalogAvailable = catalogVisible, nativeRecognizer = recognizer)
                     SideEffect { searchState = voiceSearch }
                     if (catalogVisible) {
                         OnlineVoiceSearchField(voiceSearch)
@@ -145,5 +192,35 @@ class OnlineVoiceSearchTest {
                 }
             }
         }
+    }
+
+    private class FakeVoiceRecognizer(
+        override val isAvailable: Boolean = true
+    ) : OnlineVoiceRecognizer {
+        override val hasPermission = true
+        private lateinit var onPartial: (String) -> Unit
+        private lateinit var onResult: (String?) -> Unit
+        var stopCalls = 0
+            private set
+
+        override fun start(
+            onPartial: (String) -> Unit,
+            onResult: (String?) -> Unit,
+            onError: (Int) -> Unit
+        ): Boolean {
+            this.onPartial = onPartial
+            this.onResult = onResult
+            return true
+        }
+
+        override fun stop() {
+            stopCalls++
+        }
+
+        override fun cancel() = Unit
+
+        fun partial(transcript: String) = onPartial(transcript)
+
+        fun result(transcript: String?) = onResult(transcript)
     }
 }
