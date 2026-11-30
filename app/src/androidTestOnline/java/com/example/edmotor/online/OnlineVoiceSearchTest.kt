@@ -16,7 +16,10 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -32,6 +35,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import kotlin.math.abs
 
 @RunWith(AndroidJUnit4::class)
 class OnlineVoiceSearchTest {
@@ -43,6 +47,28 @@ class OnlineVoiceSearchTest {
     private lateinit var searchState: OnlineVoiceSearchState
 
     @Test
+    fun wavesExpandVisiblyWithSpeechAndDisappearWhenDictationEnds() {
+        val recognizer = FakeVoiceRecognizer()
+        showSearch(recognizer)
+        val mic = compose.onNodeWithContentDescription("Buscar por voz")
+        val inactive = mic.captureToImage()
+        mic.performClick()
+
+        val activeMic = compose.onNodeWithContentDescription("Detener dictado")
+        val quiet = activeMic.captureToImage()
+        compose.runOnIdle { recognizer.level(1f) }
+        compose.mainClock.advanceTimeBy(550L)
+        val speaking = activeMic.captureToImage()
+
+        val quietRadius = feedbackRadius(inactive, quiet)
+        assertTrue(quietRadius > 0)
+        assertTrue(feedbackRadius(inactive, speaking) > quietRadius)
+
+        compose.runOnIdle { recognizer.result("radiador aveo") }
+        assertEquals(0, feedbackRadius(inactive, mic.captureToImage()))
+    }
+
+    @Test
     fun microphoneIconAppliesPartialAndFinalRecognitionDirectly() {
         val recognizer = FakeVoiceRecognizer()
         showSearch(recognizer)
@@ -51,24 +77,49 @@ class OnlineVoiceSearchTest {
         compose.onNodeWithContentDescription("Buscar por voz").assertIsDisplayed().performClick()
         compose.runOnIdle {
             assertTrue(searchState.isListening)
+            assertEquals(0f, searchState.inputLevel.value, 0f)
+            recognizer.level(0.25f)
+            assertEquals(0.25f, searchState.inputLevel.value, 0f)
             recognizer.partial("radiador")
             assertEquals("radiador", searchState.query)
+            recognizer.level(0.75f)
+            assertEquals(0.75f, searchState.inputLevel.value, 0f)
+            recognizer.level(1.25f)
+            assertEquals(1f, searchState.inputLevel.value, 0f)
         }
         compose.onNode(hasSetTextAction() and hasText("radiador")).assertIsDisplayed()
         compose.onNodeWithText("Revisa tu búsqueda").assertDoesNotExist()
 
+        val staleLevel = compose.runOnIdle { recognizer.levelCallback }
         compose.onNodeWithContentDescription("Detener dictado").assertIsDisplayed().performClick()
         compose.runOnIdle {
             assertEquals(1, recognizer.stopCalls)
+            assertEquals(0f, searchState.inputLevel.value, 0f)
+            recognizer.level(0.9f)
+            assertEquals(0f, searchState.inputLevel.value, 0f)
             recognizer.result("radiador aveo")
             assertFalse(searchState.isListening)
             assertEquals("radiador aveo", searchState.query)
+            recognizer.level(0.4f)
+            assertEquals(0f, searchState.inputLevel.value, 0f)
         }
         compose.onNode(hasSetTextAction() and hasText("radiador aveo")).assertIsDisplayed()
         compose.onNodeWithText("Revisa tu búsqueda").assertDoesNotExist()
 
+        compose.onNodeWithContentDescription("Buscar por voz").assertIsDisplayed().performClick()
+        compose.runOnIdle {
+            recognizer.level(0.6f)
+            staleLevel(0.2f)
+            assertEquals(0.6f, searchState.inputLevel.value, 0f)
+        }
         compose.onNode(hasSetTextAction() and hasText("radiador aveo")).performTextReplacement("filtro de aire")
-        compose.runOnIdle { assertEquals("filtro de aire", searchState.query) }
+        compose.runOnIdle {
+            assertFalse(searchState.isListening)
+            assertEquals(0f, searchState.inputLevel.value, 0f)
+            recognizer.level(0.5f)
+            assertEquals(0f, searchState.inputLevel.value, 0f)
+            assertEquals("filtro de aire", searchState.query)
+        }
     }
 
     @Test
@@ -79,8 +130,10 @@ class OnlineVoiceSearchTest {
         compose.onNodeWithContentDescription("Buscar por voz").performClick()
 
         compose.runOnIdle {
+            recognizer.level(0.6f)
             recognizer.result(null)
             assertFalse(searchState.isListening)
+            assertEquals(0f, searchState.inputLevel.value, 0f)
             assertEquals("Bombillo", searchState.query)
         }
         compose.onNodeWithText("Revisa tu búsqueda").assertDoesNotExist()
@@ -150,6 +203,24 @@ class OnlineVoiceSearchTest {
         Intent().putStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS, ArrayList(alternatives.toList()))
     )
 
+    private fun feedbackRadius(inactive: ImageBitmap, current: ImageBitmap): Int {
+        assertEquals(inactive.width, current.width)
+        assertEquals(inactive.height, current.height)
+        val originalPixels = inactive.toPixelMap()
+        val currentPixels = current.toPixelMap()
+        val y = inactive.height / 2
+        return (0 until inactive.width).maxOf { x ->
+            val original = originalPixels[x, y]
+            val sample = currentPixels[x, y]
+            val colorChange = maxOf(
+                abs(sample.red - original.red),
+                abs(sample.green - original.green),
+                abs(sample.blue - original.blue)
+            )
+            if (colorChange > 0.06f) abs(x - inactive.width / 2) else 0
+        }
+    }
+
     private fun showSearch(
         recognizer: OnlineVoiceRecognizer,
         deferResult: Boolean = false,
@@ -200,16 +271,20 @@ class OnlineVoiceSearchTest {
         override val hasPermission = true
         private lateinit var onPartial: (String) -> Unit
         private lateinit var onResult: (String?) -> Unit
+        lateinit var levelCallback: (Float) -> Unit
+            private set
         var stopCalls = 0
             private set
 
         override fun start(
             onPartial: (String) -> Unit,
             onResult: (String?) -> Unit,
-            onError: (Int) -> Unit
+            onError: (Int) -> Unit,
+            onLevel: (Float) -> Unit
         ): Boolean {
             this.onPartial = onPartial
             this.onResult = onResult
+            levelCallback = onLevel
             return true
         }
 
@@ -222,5 +297,7 @@ class OnlineVoiceSearchTest {
         fun partial(transcript: String) = onPartial(transcript)
 
         fun result(transcript: String?) = onResult(transcript)
+
+        fun level(value: Float) = levelCallback(value)
     }
 }

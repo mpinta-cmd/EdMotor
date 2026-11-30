@@ -14,7 +14,12 @@ internal interface OnlineVoiceRecognizer {
     val isAvailable: Boolean
     val hasPermission: Boolean
 
-    fun start(onPartial: (String) -> Unit, onResult: (String?) -> Unit, onError: (Int) -> Unit): Boolean
+    fun start(
+        onPartial: (String) -> Unit,
+        onResult: (String?) -> Unit,
+        onError: (Int) -> Unit,
+        onLevel: (Float) -> Unit
+    ): Boolean
     fun stop()
     fun cancel()
 }
@@ -35,7 +40,8 @@ internal class AndroidOnlineVoiceRecognizer(context: Context) : OnlineVoiceRecog
     override fun start(
         onPartial: (String) -> Unit,
         onResult: (String?) -> Unit,
-        onError: (Int) -> Unit
+        onError: (Int) -> Unit,
+        onLevel: (Float) -> Unit
     ): Boolean {
         if (session != null || !hasPermission || !isAvailable) return false
 
@@ -43,6 +49,8 @@ internal class AndroidOnlineVoiceRecognizer(context: Context) : OnlineVoiceRecog
             val current = Session(SpeechRecognizer.createSpeechRecognizer(appContext), onError)
             session = current
             current.recognizer.setRecognitionListener(object : RecognitionListener {
+                private var speechEnded = false
+
                 override fun onPartialResults(results: Bundle?) {
                     if (session === current) results.recognizedVoiceQuery()?.let(onPartial)
                 }
@@ -57,9 +65,21 @@ internal class AndroidOnlineVoiceRecognizer(context: Context) : OnlineVoiceRecog
 
                 override fun onReadyForSpeech(params: Bundle?) = Unit
                 override fun onBeginningOfSpeech() = Unit
-                override fun onRmsChanged(rmsdB: Float) = Unit
+                override fun onRmsChanged(rmsdB: Float) {
+                    if (session === current && !speechEnded && rmsdB.isFinite()) {
+                        // Approximate a visual range for Android recognizers with different scales.
+                        val level = ((rmsdB + 2f) / 14f).coerceIn(0f, 1f)
+                        onLevel(level * level * (3f - 2f * level))
+                    }
+                }
+
                 override fun onBufferReceived(buffer: ByteArray?) = Unit
-                override fun onEndOfSpeech() = Unit
+
+                override fun onEndOfSpeech() {
+                    speechEnded = true
+                    if (session === current) onLevel(0f)
+                }
+
                 override fun onEvent(eventType: Int, params: Bundle?) = Unit
             })
             current.recognizer.startListening(voiceRecognitionIntent(partialResults = true))

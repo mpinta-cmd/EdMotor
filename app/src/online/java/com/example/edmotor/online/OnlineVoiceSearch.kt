@@ -7,7 +7,9 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -24,15 +26,19 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -62,12 +68,15 @@ internal class OnlineVoiceSearchState(
     private var waitingSystem by waitingSystemState
     var isListening by mutableStateOf(false)
         private set
+    var isStopping by mutableStateOf(false)
+        private set
+    private val level = mutableFloatStateOf(0f)
+    val inputLevel: State<Float> = level
     val isDictating: Boolean
         get() = isListening || waitingPermission || waitingSystem || pendingResult != null
 
     private var catalogAvailable = false
     private var attempt = 0
-    private var stopRequested = false
     private var askPermission: () -> Unit = {}
     private var openSystemRecognizer: () -> Unit = {}
 
@@ -99,8 +108,9 @@ internal class OnlineVoiceSearchState(
 
     fun toggleRecognition() {
         if (isListening) {
-            if (!stopRequested) {
-                stopRequested = true
+            if (!isStopping) {
+                isStopping = true
+                level.floatValue = 0f
                 nativeRecognizer.stop()
             }
             return
@@ -151,8 +161,14 @@ internal class OnlineVoiceSearchState(
     fun cancelInlineRecognition() {
         if (!isListening) return
         attempt++
-        isListening = false
+        clearInlineFeedback()
         nativeRecognizer.cancel()
+    }
+
+    private fun clearInlineFeedback() {
+        isListening = false
+        isStopping = false
+        level.floatValue = 0f
     }
 
     private fun launchSystemRecognizer() {
@@ -172,7 +188,8 @@ internal class OnlineVoiceSearchState(
     private fun startInlineRecognition() {
         val current = ++attempt
         var receivedPartial = false
-        stopRequested = false
+        isStopping = false
+        level.floatValue = 0f
         isListening = true
 
         val started = nativeRecognizer.start(
@@ -184,7 +201,7 @@ internal class OnlineVoiceSearchState(
             },
             onResult = { text ->
                 if (attempt == current && isListening) {
-                    isListening = false
+                    clearInlineFeedback()
                     if (catalogAvailable) {
                         if (!text.isNullOrBlank()) query = text.trim()
                         else if (!receivedPartial) error = NO_VOICE_RESULT
@@ -193,13 +210,18 @@ internal class OnlineVoiceSearchState(
             },
             onError = { code ->
                 if (attempt == current && isListening) {
-                    isListening = false
+                    clearInlineFeedback()
                     if (catalogAvailable && !receivedPartial) handleRecognitionError(code)
+                }
+            },
+            onLevel = { value ->
+                if (attempt == current && isListening && !isStopping && catalogAvailable && value.isFinite()) {
+                    level.floatValue = value.coerceIn(0f, 1f)
                 }
             }
         )
         if (!started && attempt == current && isListening) {
-            isListening = false
+            clearInlineFeedback()
             launchSystemRecognizer()
         }
     }
@@ -270,15 +292,28 @@ internal fun OnlineVoiceSearchField(voiceSearch: OnlineVoiceSearchState) {
         label = { Text("Buscar repuestos") },
         leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
         trailingIcon = {
-            IconButton(onClick = {
-                focus.clearFocus()
-                voiceSearch.toggleRecognition()
-            }) {
-                Icon(
-                    Icons.Outlined.Mic,
-                    contentDescription = if (voiceSearch.isListening) "Detener dictado" else "Buscar por voz",
-                    tint = if (voiceSearch.isListening) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
-                )
+            val listening = voiceSearch.isListening && !voiceSearch.isStopping
+            IconButton(
+                onClick = {
+                    focus.clearFocus()
+                    voiceSearch.toggleRecognition()
+                },
+                enabled = !voiceSearch.isStopping
+            ) {
+                Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
+                    if (listening) {
+                        OnlineVoiceMicWaves(voiceSearch.inputLevel, Modifier.matchParentSize())
+                    }
+                    Icon(
+                        Icons.Outlined.Mic,
+                        contentDescription = when {
+                            voiceSearch.isStopping -> "Finalizando dictado"
+                            listening -> "Detener dictado"
+                            else -> "Buscar por voz"
+                        },
+                        tint = if (listening) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                    )
+                }
             }
         },
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
