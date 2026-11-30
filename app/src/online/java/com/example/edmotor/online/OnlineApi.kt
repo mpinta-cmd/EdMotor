@@ -160,6 +160,12 @@ internal interface OnlineService {
         @Header("Authorization") auth: String, @Path("id") id: Long, @Body body: OnlineOrderDecision
     ): OnlineOrder
 
+    @POST("orders/{id}/cancel")
+    suspend fun cancelOrder(@Header("Authorization") auth: String, @Path("id") id: Long): OnlineOrder
+
+    @DELETE("vehicles/{id}")
+    suspend fun deleteVehicle(@Header("Authorization") auth: String, @Path("id") id: Long)
+
     @GET("ratings/eligible")
     suspend fun eligibleRatings(@Header("Authorization") auth: String): List<OnlineRatingItem>
 

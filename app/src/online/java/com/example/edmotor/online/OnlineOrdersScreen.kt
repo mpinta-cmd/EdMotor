@@ -254,6 +254,8 @@ private fun OnlineCartLine(
                             product.stock == 0 -> EdMotorStatus("Agotado", EdMotorStatusTone.ERROR)
                             quantity > product.stock ->
                                 EdMotorStatus("Solo hay ${product.stock} disponibles.", EdMotorStatusTone.WARNING)
+                            quantity == product.stock ->
+                                EdMotorStatus("Llegaste al máximo: ${product.stock} disponibles.", EdMotorStatusTone.INFO)
                             else -> Text(
                                 if (product.stock == 1) "1 disponible" else "${product.stock} disponibles",
                                 color = colors.onSurfaceVariant,
@@ -368,7 +370,8 @@ internal fun OnlineOrdersScreen(
                     },
                     onAccept = { vm.decideOrder(order.id, OrderStatus.CONFIRMED) },
                     onReject = { vm.decideOrder(order.id, OrderStatus.REJECTED) },
-                    onComplete = { vm.decideOrder(order.id, OrderStatus.COMPLETED) }
+                    onComplete = { vm.decideOrder(order.id, OrderStatus.COMPLETED) },
+                    onCancelOwn = { vm.cancelOwnOrder(order.id) }
                 )
             }
         }
@@ -405,7 +408,8 @@ private fun OnlineOrderCard(
     onOpenRating: (OnlineRatingItem) -> Unit,
     onAccept: () -> Unit,
     onReject: () -> Unit,
-    onComplete: () -> Unit
+    onComplete: () -> Unit,
+    onCancelOwn: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
     val date = remember(order.createdAtMillis) {
@@ -413,6 +417,7 @@ private fun OnlineOrderCard(
     }
     val pickup = order.paysOnPickup
     var confirmingCancellation by remember(order.id) { mutableStateOf(false) }
+    var confirmingOwnCancellation by remember(order.id) { mutableStateOf(false) }
     val (status, statusTone) = when (order.status) {
         OrderStatus.PENDING -> (if (pickup) "Por preparar" else "Pendiente") to EdMotorStatusTone.WARNING
         OrderStatus.CONFIRMED -> (if (pickup) "Listo para recoger" else "Confirmado") to EdMotorStatusTone.INFO
@@ -517,6 +522,17 @@ private fun OnlineOrderCard(
                     Text("Registrar pago y entrega")
                 }
             }
+            if (!workshop && pickup && order.status == OrderStatus.PENDING) {
+                TextButton(
+                    onClick = { confirmingOwnCancellation = true },
+                    enabled = !busy,
+                    modifier = Modifier.align(Alignment.CenterHorizontally)
+                ) {
+                    Icon(Icons.Outlined.Close, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(5.dp))
+                    Text("Cancelar pedido")
+                }
+            }
         }
     }
     if (confirmingCancellation && order.status == OrderStatus.PENDING) {
@@ -534,6 +550,23 @@ private fun OnlineOrderCard(
                 ) { Text("Confirmar cancelación") }
             },
             dismissButton = { TextButton(onClick = { confirmingCancellation = false }) { Text("Volver") } }
+        )
+    }
+    if (confirmingOwnCancellation && order.status == OrderStatus.PENDING) {
+        EdMotorBottomSheet(
+            onDismissRequest = { confirmingOwnCancellation = false },
+            title = { Text("Cancelar pedido #${order.id}") },
+            text = { Text("Las unidades reservadas volverán al inventario y el pedido quedará cancelado.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmingOwnCancellation = false
+                        onCancelOwn()
+                    },
+                    enabled = !busy
+                ) { Text("Confirmar cancelación") }
+            },
+            dismissButton = { TextButton(onClick = { confirmingOwnCancellation = false }) { Text("Volver") } }
         )
     }
 }

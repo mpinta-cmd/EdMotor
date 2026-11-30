@@ -613,3 +613,33 @@ def decide_order(order_id: PositiveId, body: OrderDecision, db: Db, owner: Owner
         if confirms_legacy_order or restores_pickup_order:
             return order_with_inventory(db, order, items)
         return order_dto(order, items)
+
+
+@router.post("/orders/{order_id}/cancel")
+def cancel_own_order(order_id: PositiveId, db: Db, user: User) -> dict:
+    """El cliente cancela su propio pedido de recogida mientras el taller aún lo prepara."""
+    if user["role"] != "CLIENT":
+        raise HTTPException(403, "Solo el cliente puede cancelar su propio pedido.")
+    with db.transaction():
+        order = db.execute(
+            f"SELECT {_ORDER_FIELDS} FROM orders WHERE id = %s AND client_user_id = %s FOR UPDATE",
+            (order_id, user["id"]),
+        ).fetchone()
+        if order is None:
+            raise HTTPException(404, "El pedido no existe.")
+        items = read_order_items(db, [order_id])
+        if order["status"] == "REJECTED":
+            return order_dto(order, items)
+        if order["status"] != "PENDING" or order["payment_method"] != PAY_ON_PICKUP:
+            raise HTTPException(409, "Solo puedes cancelar un pedido que aún está por preparar.")
+        quantities = {item["product_id"]: item["quantity"] for item in items}
+        products = lock_order_products(db, list(quantities), include_inactive=True)
+        if any(row["stock"] + quantities[row["id"]] > MAX_STOCK for row in products):
+            raise HTTPException(409, "Ajusta las existencias antes de devolver las unidades del pedido.")
+        change_order_stock(db, order_id, direction=1)
+        order = db.execute(
+            f"""UPDATE orders SET status = 'REJECTED', reviewed_at = now(), client_cancelled_at = now()
+                WHERE id = %s RETURNING {_ORDER_FIELDS}""",
+            (order_id,),
+        ).fetchone()
+    return order_dto(order, items)

@@ -66,6 +66,7 @@ internal fun OnlineMileageCard(
     shouldShowReminders: Boolean = true
 ) {
     val colors = MaterialTheme.colorScheme
+    var explainingGps by rememberSaveable { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         HorizontalDivider()
         Text(
@@ -73,6 +74,29 @@ internal fun OnlineMileageCard(
             modifier = Modifier.semantics { heading() },
             style = MaterialTheme.typography.titleSmall
         )
+        if (explainingGps) {
+            EdMotorBottomSheet(
+                onDismissRequest = { explainingGps = false },
+                title = { Text("Seguimiento GPS") },
+                text = {
+                    Text(
+                        "EdMotor usa la ubicación del teléfono mientras conduces para estimar el kilometraje. " +
+                            "Mientras esté activo, Android muestra una notificación fija y puede consumir más batería. " +
+                            "Solo un vehículo puede tener el seguimiento activo a la vez, y puedes desactivarlo cuando quieras."
+                    )
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            explainingGps = false
+                            onStartTracking()
+                        },
+                        enabled = !isBusy
+                    ) { Text("Activar seguimiento") }
+                },
+                dismissButton = { TextButton(onClick = { explainingGps = false }) { Text("Ahora no") } }
+            )
+        }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             MileageReading("Odómetro confirmado", confirmedMileageKm, Modifier.weight(1f))
             if (canEdit) MileageReading("Estimación GPS", estimatedMileageKm, Modifier.weight(1f))
@@ -84,7 +108,7 @@ internal fun OnlineMileageCard(
                 }
                 when (tracking) {
                     OnlineMileageTrackingStatus.INACTIVE, OnlineMileageTrackingStatus.OTHER_VEHICLE -> OutlinedButton(
-                        onClick = onStartTracking,
+                        onClick = { explainingGps = true },
                         enabled = !isBusy && confirmedMileageKm != null
                     ) {
                         Text(if (tracking == OnlineMileageTrackingStatus.OTHER_VEHICLE) "Usar GPS en este vehículo" else "Activar GPS automático")
@@ -215,7 +239,9 @@ internal fun OnlineMileageConfirmationSheet(
     onDismiss: () -> Unit
 ) {
     var mileage by rememberSaveable(vehicleLabel) { mutableStateOf(confirmedMileageKm?.toString().orEmpty()) }
+    var lowerAcknowledged by rememberSaveable(vehicleLabel) { mutableStateOf(false) }
     val mileageKm = mileage.toIntOrNull()
+    val lowerThanConfirmed = mileageKm != null && confirmedMileageKm != null && mileageKm < confirmedMileageKm
     val colors = MaterialTheme.colorScheme
     EdMotorBottomSheet(
         onDismissRequest = onDismiss,
@@ -232,7 +258,10 @@ internal fun OnlineMileageConfirmationSheet(
                 }
                 OutlinedTextField(
                     value = mileage,
-                    onValueChange = { input -> mileage = input.filter { it in '0'..'9' }.take(10) },
+                    onValueChange = { input ->
+                        mileage = input.filter { it in '0'..'9' }.take(10)
+                        lowerAcknowledged = false
+                    },
                     label = { Text("Kilometraje actual") },
                     suffix = { Text("km") },
                     supportingText = if (mileage.isNotEmpty() && mileageKm == null) {
@@ -244,11 +273,32 @@ internal fun OnlineMileageConfirmationSheet(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
+                if (lowerThanConfirmed) {
+                    Text(
+                        "El kilometraje es menor al último confirmado (${formatMileage(confirmedMileageKm!!)}). " +
+                            "Confirma solo si el tablero marca esa cifra.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.error
+                    )
+                }
             }
         },
         confirmButton = {
-            Button(onClick = { mileageKm?.let(onConfirm) }, enabled = mileageKm != null && !busy) {
-                Text(if (busy) "Guardando…" else "Confirmar")
+            Button(
+                onClick = {
+                    if (mileageKm == null) return@Button
+                    if (lowerThanConfirmed && !lowerAcknowledged) lowerAcknowledged = true else onConfirm(mileageKm)
+                },
+                enabled = mileageKm != null && !busy
+            ) {
+                Text(
+                    when {
+                        busy -> "Guardando…"
+                        lowerThanConfirmed && !lowerAcknowledged -> "Revisar"
+                        lowerThanConfirmed -> "Sí, confirmar"
+                        else -> "Confirmar"
+                    }
+                )
             }
         },
         dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text("Cancelar") } }

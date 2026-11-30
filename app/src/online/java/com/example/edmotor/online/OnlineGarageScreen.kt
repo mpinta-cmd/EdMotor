@@ -101,6 +101,7 @@ internal fun OnlineGarageScreen(
     var confirmVehicleId by rememberSaveable(user.id) { mutableStateOf<Long?>(null) }
     var directVehicleId by rememberSaveable(user.id) { mutableStateOf<Long?>(null) }
     var directRequestId by rememberSaveable(user.id) { mutableStateOf<String?>(null) }
+    var deletingVehicleId by rememberSaveable(user.id) { mutableStateOf<Long?>(null) }
     val historyVehicle = visibleVehicles.firstOrNull { it.id == historyVehicleId }
     val directVehicle = visibleVehicles.firstOrNull { isWorkshop && it.id == directVehicleId }
     val directResult = state.directMaintenanceResult?.takeIf { it.requestId == directRequestId }
@@ -314,7 +315,11 @@ internal fun OnlineGarageScreen(
                     }
                 } else {
                     items(visibleVehicles, key = { it.id }) { vehicle ->
-                        OnlineVehicleCard(vehicle, onOpenHistory = { historyVehicleId = vehicle.id }) {
+                        OnlineVehicleCard(
+                            vehicle,
+                            onOpenHistory = { historyVehicleId = vehicle.id },
+                            onDelete = { deletingVehicleId = vehicle.id }
+                        ) {
                             OnlineGarageMileage(vm, state, vehicle, preventiveChanges[vehicle.id].orEmpty(), canEdit = true)
                         }
                     }
@@ -363,6 +368,29 @@ internal fun OnlineGarageScreen(
             )
         }
     }
+    val deletingVehicle = visibleVehicles.firstOrNull { it.id == deletingVehicleId }
+    if (deletingVehicle != null) {
+        EdMotorBottomSheet(
+            onDismissRequest = { deletingVehicleId = null },
+            title = { Text("Eliminar vehículo") },
+            text = {
+                Text(
+                    "Se quitará ${deletingVehicle.brand} ${deletingVehicle.model} de tu garaje. " +
+                        "Solo puedes eliminar vehículos que no tengan citas ni mantenimientos registrados."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        deletingVehicleId = null
+                        vm.deleteVehicle(deletingVehicle.id)
+                    },
+                    enabled = !state.busy
+                ) { Text("Eliminar") }
+            },
+            dismissButton = { TextButton(onClick = { deletingVehicleId = null }) { Text("Conservar") } }
+        )
+    }
     if (historyVehicle != null) {
         val reports = state.maintenance.filter { it.vehicleId == historyVehicle.id }
             .sortedByDescending { it.performedAtMillis ?: it.createdAtMillis }
@@ -390,6 +418,7 @@ private fun OnlineVehicleCard(
     onOpenHistory: () -> Unit,
     registerEnabled: Boolean = true,
     onRegisterMaintenance: (() -> Unit)? = null,
+    onDelete: (() -> Unit)? = null,
     mileage: @Composable () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
@@ -429,6 +458,11 @@ private fun OnlineVehicleCard(
                         modifier = Modifier.padding(start = 6.dp),
                         textAlign = TextAlign.Center
                     )
+                }
+            }
+            if (onDelete != null) {
+                TextButton(onClick = onDelete, modifier = Modifier.align(Alignment.End)) {
+                    Text("Eliminar vehículo", color = colors.error)
                 }
             }
             mileage()

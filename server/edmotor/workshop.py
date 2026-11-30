@@ -370,6 +370,30 @@ def confirm_vehicle_odometer(
     return _vehicle_dto({**row, "client_name": user["display_name"]})
 
 
+@router.delete("/vehicles/{vehicle_id}", status_code=204)
+def delete_vehicle(vehicle_id: ResourceId, db: Database, user: Actor) -> Response:
+    """Elimina un vehículo registrado por error. Solo si no tiene citas ni mantenimientos."""
+    _require_client(user)
+    with db.transaction():
+        vehicle = db.execute(
+            "SELECT id FROM vehicles WHERE id = %s AND client_id = %s FOR UPDATE",
+            (vehicle_id, user["id"]),
+        ).fetchone()
+        if vehicle is None:
+            raise HTTPException(404, "No se encontró el vehículo en tu garaje.")
+        in_use = db.execute(
+            """
+            SELECT EXISTS (SELECT 1 FROM appointments WHERE vehicle_id = %s)
+                OR EXISTS (SELECT 1 FROM maintenance_reports WHERE vehicle_id = %s) AS in_use
+            """,
+            (vehicle_id, vehicle_id),
+        ).fetchone()
+        if in_use["in_use"]:
+            raise HTTPException(409, "Este vehículo tiene citas o mantenimientos registrados y no se puede eliminar.")
+        db.execute("DELETE FROM vehicles WHERE id = %s AND client_id = %s", (vehicle_id, user["id"]))
+    return Response(status_code=204)
+
+
 @router.get("/appointments")
 def list_appointments(db: Database, user: Actor) -> list[AppointmentDto]:
     client_id = _client_scope(user)

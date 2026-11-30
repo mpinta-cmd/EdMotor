@@ -762,6 +762,18 @@ class OnlineViewModel(private val app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun cancelOwnOrder(orderId: Long) = mutate("Pedido cancelado. Las unidades volvieron al inventario.") { service, auth ->
+        val order = service.cancelOrder(auth, orderId)
+        _state.update {
+            it.copy(orders = it.orders.withItem(order, OnlineOrder::id).sortedByDescending { row -> row.createdAtMillis })
+        }
+    }
+
+    fun deleteVehicle(vehicleId: Long) = mutate("Vehículo eliminado de tu garaje.") { service, auth ->
+        service.deleteVehicle(auth, vehicleId)
+        _state.update { it.copy(vehicles = it.vehicles.filterNot { row -> row.id == vehicleId }) }
+    }
+
     fun rateProduct(productId: Long, stars: Int) = mutateSession(
         "Calificación guardada.",
         onFailure = { message -> _state.update { it.copy(ratingError = OnlineRatingError(productId, message)) } }

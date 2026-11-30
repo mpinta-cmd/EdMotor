@@ -161,6 +161,20 @@ internal fun AppointmentRequestForm(
                 }
             }
             extraFields?.invoke()
+            val missingStep = when {
+                selectedVehicle == null -> "Elige el vehículo para solicitar la cita."
+                availableService == null -> "Elige un tipo de servicio para continuar."
+                selectedSlot == null -> null
+                !extraFieldsValid -> "Revisa los teléfonos de contacto."
+                else -> null
+            }
+            if (missingStep != null && !isProcessing) {
+                Text(
+                    missingStep,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
             Button(
                 enabled = !isProcessing && extraFieldsValid &&
                     selectedVehicle != null && availableService != null && selectedSlot != null,

@@ -256,7 +256,7 @@ private fun OnlineWorkspace(
     val showingReferenceDetail = inProductDetail && (detailProductId ?: 0L) < 0L
     val syncNotice = when (activeRoute) {
         Routes.HOME -> if (showingReferenceCatalog) {
-            "Catálogo incluido · Precios y cantidades de referencia"
+            "Sin conexión: mostramos ${state.products.size} repuestos de referencia. Precios y existencias pueden no estar al día."
         } else {
             "No pudimos actualizar el catálogo.".takeIf { catalogSync.unavailable }
         }
