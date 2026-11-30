@@ -7,11 +7,6 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.DrawableRes
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -68,6 +63,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableFloatState
+import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -102,6 +99,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Velocity
 import com.example.edmotor.data.FAVORITES_FILTER_KEY
 import com.example.edmotor.data.catalogCategoryFilterKey
 import com.example.edmotor.data.categoryList
@@ -140,8 +138,8 @@ internal fun OnlineCatalogScreen(
     onRemoveFromCart: (Long) -> Unit,
     onToggleFavorite: (Long) -> Unit,
     voiceSearch: OnlineVoiceSearchState,
-    barsVisible: Boolean,
-    onBarsVisibleChange: (Boolean) -> Unit,
+    barsTarget: MutableFloatState,
+    barsProgress: State<Float>,
     onReviewOrder: () -> Unit,
     onOpenProduct: (Long) -> Unit
 ) {
@@ -218,22 +216,30 @@ internal fun OnlineCatalogScreen(
     val density = LocalDensity.current
     val keyboardVisible = WindowInsets.ime.getBottom(density) > 0
     val atCatalogStart by remember(gridState) { derivedStateOf { !gridState.canScrollBackward } }
-    val latestBarsVisible by rememberUpdatedState(barsVisible)
     val latestKeyboardVisible by rememberUpdatedState(keyboardVisible)
     val canHideBars by rememberUpdatedState(products.size > 2)
-    val setBarsVisible by rememberUpdatedState(onBarsVisibleChange)
-    val threshold = remember(density) { OnlineCatalogScrollThreshold(with(density) { 20.dp.toPx() }) }
-    val catalogScroll = remember(gridState, threshold) {
+    val motion = remember(density) {
+        with(density) { OnlineCatalogScrollMotion(travelPx = 108.dp.toPx(), flingVelocityPx = 360.dp.toPx()) }
+    }
+    val catalogScroll = remember(gridState, motion, barsTarget) {
         object : NestedScrollConnection {
             override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                if (source == NestedScrollSource.UserInput && !latestKeyboardVisible &&
-                    (!latestBarsVisible || (canHideBars && gridState.canScrollForward))
-                ) {
-                    threshold.onScroll(latestBarsVisible, consumed.y, available.y)?.let(setBarsVisible)
-                } else if (source == NestedScrollSource.UserInput) {
-                    threshold.reset()
+                if (source == NestedScrollSource.UserInput && !latestKeyboardVisible) {
+                    barsTarget.floatValue = motion.drag(
+                        fraction = barsTarget.floatValue,
+                        consumedY = consumed.y,
+                        availableY = available.y,
+                        canHide = canHideBars && (gridState.canScrollForward || barsTarget.floatValue > 0f)
+                    )
                 }
                 return Offset.Zero
+            }
+
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                if (!latestKeyboardVisible) {
+                    barsTarget.floatValue = motion.settle(barsTarget.floatValue, available.y)
+                }
+                return Velocity.Zero
             }
         }
     }
@@ -244,25 +250,23 @@ internal fun OnlineCatalogScreen(
     }
     LaunchedEffect(atCatalogStart, keyboardVisible, products.size <= 2) {
         if (atCatalogStart || keyboardVisible || products.size <= 2) {
-            threshold.reset()
-            setBarsVisible(true)
+            barsTarget.floatValue = 0f
         }
+    }
+    val scrolling = gridState.isScrollInProgress
+    LaunchedEffect(scrolling) {
+        if (!scrolling) barsTarget.floatValue = motion.settle(barsTarget.floatValue)
     }
     LaunchedEffect(filters) {
         if (filters != appliedFilters) {
-            threshold.reset()
-            setBarsVisible(true)
+            barsTarget.floatValue = 0f
             gridState.scrollToItem(0)
             appliedFilters = filters
         }
     }
 
     Column(Modifier.fillMaxSize()) {
-        AnimatedVisibility(
-            visible = barsVisible,
-            enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(),
-            exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut()
-        ) {
+        OnlineCatalogSlidingBar(barsProgress, atTop = true) {
             Column(
                 Modifier.fillMaxWidth().padding(top = if (workshop) 8.dp else 12.dp),
                 verticalArrangement = Arrangement.spacedBy(if (workshop) 4.dp else 10.dp)

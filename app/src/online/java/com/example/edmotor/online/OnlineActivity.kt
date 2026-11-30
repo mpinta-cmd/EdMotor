@@ -6,11 +6,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -43,6 +41,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -197,7 +196,15 @@ private fun OnlineWorkspace(
     val catalogAvailable = (state.configurationError == null || state.hasReferenceCatalog) &&
         (!workshop || inventoryAccess?.locked == false) &&
         (state.products.isNotEmpty() || !catalogSync.waitingForFirstData)
-    var catalogBarsVisible by remember(activeRoute, user?.id, accessEntry, catalogAvailable) { mutableStateOf(true) }
+    val catalogBarsTarget = remember(activeRoute, user?.id, accessEntry, catalogAvailable) { mutableFloatStateOf(0f) }
+    val catalogBarsProgress = key(catalogBarsTarget) {
+        animateFloatAsState(
+            targetValue = catalogBarsTarget.floatValue,
+            animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 650f),
+            visibilityThreshold = 0.001f,
+            label = "Catalog bars"
+        )
+    }
     val showingReferenceCatalog = activeRoute == Routes.HOME && state.hasReferenceCatalog
     val showingReferenceDetail = inProductDetail && (detailProductId ?: 0L) < 0L
     val syncNotice = when (activeRoute) {
@@ -436,11 +443,7 @@ private fun OnlineWorkspace(
         },
         bottomBar = {
             if (!inProductDetail) {
-                AnimatedVisibility(
-                    visible = activeRoute != Routes.HOME || catalogBarsVisible,
-                    enter = expandVertically(expandFrom = Alignment.Bottom) + fadeIn(),
-                    exit = shrinkVertically(shrinkTowards = Alignment.Bottom) + fadeOut()
-                ) {
+                val navigationBar: @Composable () -> Unit = {
                     EdMotorBottomBar(
                         currentRoute = activeRoute,
                         pendingOrderCount = if (workshop) state.orders.count { it.status == "PENDING" } else 0,
@@ -448,6 +451,11 @@ private fun OnlineWorkspace(
                         showOwnerStatistics = workshop && sessionResolved,
                         onNavigate = ::selectTab
                     )
+                }
+                if (activeRoute == Routes.HOME) {
+                    OnlineCatalogSlidingBar(catalogBarsProgress, atTop = false, content = navigationBar)
+                } else {
+                    navigationBar()
                 }
             }
         },
@@ -600,8 +608,8 @@ private fun OnlineWorkspace(
                                 onRemoveFromCart = vm::removeFromCart,
                                 onToggleFavorite = vm::toggleFavorite,
                                 voiceSearch = voiceSearch,
-                                barsVisible = catalogBarsVisible,
-                                onBarsVisibleChange = { catalogBarsVisible = it },
+                                barsTarget = catalogBarsTarget,
+                                barsProgress = catalogBarsProgress,
                                 onReviewOrder = { openRoute(Routes.CAR) },
                                 onOpenProduct = { productId ->
                                     detailProductId = productId
