@@ -7,6 +7,11 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.DrawableRes
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -16,33 +21,34 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AddAPhoto
 import androidx.compose.material.icons.outlined.AddShoppingCart
-import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.GridView
@@ -62,19 +68,25 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -128,7 +140,8 @@ internal fun OnlineCatalogScreen(
     onRemoveFromCart: (Long) -> Unit,
     onToggleFavorite: (Long) -> Unit,
     voiceSearch: OnlineVoiceSearchState,
-    onOpenAppointments: () -> Unit,
+    barsVisible: Boolean,
+    onBarsVisibleChange: (Boolean) -> Unit,
     onReviewOrder: () -> Unit,
     onOpenProduct: (Long) -> Unit
 ) {
@@ -137,8 +150,14 @@ internal fun OnlineCatalogScreen(
     val pending = state.pendingOrder != null
     val query = voiceSearch.query.trim()
     val gridState = rememberLazyGridState()
+    val categoryRowState = rememberLazyListState()
     val scope = rememberCoroutineScope()
-    var selectedCategory by rememberSaveable { mutableStateOf<String?>(null) }
+    var chosenCategory by rememberSaveable { mutableStateOf<String?>(null) }
+    val hasFavorites = remember(state.products, state.favoriteProductIds) {
+        state.products.any { it.id in state.favoriteProductIds }
+    }
+    var previouslyHadFavorites by rememberSaveable { mutableStateOf(hasFavorites) }
+    val selectedCategory = chosenCategory.takeUnless { it == FAVORITES_FILTER_KEY && !hasFavorites }
     var selectedVehicleBrand by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedVehicleModel by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedYear by rememberSaveable { mutableStateOf<Int?>(null) }
@@ -196,59 +215,98 @@ internal fun OnlineCatalogScreen(
         else -> "Catálogo de repuestos"
     }
 
+    val density = LocalDensity.current
+    val keyboardVisible = WindowInsets.ime.getBottom(density) > 0
+    val atCatalogStart by remember(gridState) { derivedStateOf { !gridState.canScrollBackward } }
+    val latestBarsVisible by rememberUpdatedState(barsVisible)
+    val latestKeyboardVisible by rememberUpdatedState(keyboardVisible)
+    val canHideBars by rememberUpdatedState(products.size > 2)
+    val setBarsVisible by rememberUpdatedState(onBarsVisibleChange)
+    val threshold = remember(density) { OnlineCatalogScrollThreshold(with(density) { 20.dp.toPx() }) }
+    val catalogScroll = remember(gridState, threshold) {
+        object : NestedScrollConnection {
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (source == NestedScrollSource.UserInput && !latestKeyboardVisible &&
+                    (!latestBarsVisible || (canHideBars && gridState.canScrollForward))
+                ) {
+                    threshold.onScroll(latestBarsVisible, consumed.y, available.y)?.let(setBarsVisible)
+                } else if (source == NestedScrollSource.UserInput) {
+                    threshold.reset()
+                }
+                return Offset.Zero
+            }
+        }
+    }
+    LaunchedEffect(chosenCategory, hasFavorites) {
+        if (hasFavorites && !previouslyHadFavorites) categoryRowState.scrollToItem(0)
+        previouslyHadFavorites = hasFavorites
+        if (!hasFavorites && chosenCategory == FAVORITES_FILTER_KEY) chosenCategory = null
+    }
+    LaunchedEffect(atCatalogStart, keyboardVisible, products.size <= 2) {
+        if (atCatalogStart || keyboardVisible || products.size <= 2) {
+            threshold.reset()
+            setBarsVisible(true)
+        }
+    }
     LaunchedEffect(filters) {
         if (filters != appliedFilters) {
+            threshold.reset()
+            setBarsVisible(true)
             gridState.scrollToItem(0)
             appliedFilters = filters
         }
     }
 
     Column(Modifier.fillMaxSize()) {
-        Column(
-            Modifier.fillMaxWidth().padding(top = if (workshop) 8.dp else 12.dp),
-            verticalArrangement = Arrangement.spacedBy(if (workshop) 4.dp else 10.dp)
+        AnimatedVisibility(
+            visible = barsVisible,
+            enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(),
+            exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut()
         ) {
-            Box(Modifier.padding(horizontal = 16.dp)) {
-                OnlineVoiceSearchField(voiceSearch)
-            }
-            OnlineCatalogCategoryFilters(categories, selectedCategory) { selectedCategory = it }
-            if (!workshop) {
-                OnlineCatalogRefinementFilters(
-                    vehicles = vehicles,
-                    years = years,
-                    selectedVehicle = selectedVehicle,
-                    selectedYear = selectedYear,
-                    availableOnly = availableOnly,
-                    onSelectVehicle = { vehicle ->
-                        selectedVehicleBrand = vehicle?.brand
-                        selectedVehicleModel = vehicle?.model
-                        if (selectedYear != null && indexedProducts.none { it.matchesVehicle(vehicle, selectedYear) }) {
-                            selectedYear = null
-                        }
-                    },
-                    onSelectYear = { selectedYear = it },
-                    onAvailableOnlyChange = { availableOnly = it }
-                )
+            Column(
+                Modifier.fillMaxWidth().padding(top = if (workshop) 8.dp else 12.dp),
+                verticalArrangement = Arrangement.spacedBy(if (workshop) 4.dp else 10.dp)
+            ) {
+                Box(Modifier.padding(horizontal = 16.dp)) {
+                    OnlineVoiceSearchField(voiceSearch)
+                }
+                OnlineCatalogCategoryFilters(categories, selectedCategory, hasFavorites, categoryRowState) {
+                    chosenCategory = it
+                }
+                if (!workshop) {
+                    OnlineCatalogRefinementFilters(
+                        vehicles = vehicles,
+                        years = years,
+                        selectedVehicle = selectedVehicle,
+                        selectedYear = selectedYear,
+                        availableOnly = availableOnly,
+                        onSelectVehicle = { vehicle ->
+                            selectedVehicleBrand = vehicle?.brand
+                            selectedVehicleModel = vehicle?.model
+                            if (selectedYear != null && indexedProducts.none { it.matchesVehicle(vehicle, selectedYear) }) {
+                                selectedYear = null
+                            }
+                        },
+                        onSelectYear = { selectedYear = it },
+                        onAvailableOnlyChange = { availableOnly = it }
+                    )
+                }
             }
         }
         LazyVerticalGrid(
             columns = GridCells.Adaptive(if (LocalDensity.current.fontScale > 1.4f) 230.dp else 155.dp),
             state = gridState,
-            modifier = Modifier.weight(1f).fillMaxWidth(),
+            modifier = Modifier.weight(1f).fillMaxWidth().nestedScroll(catalogScroll),
             contentPadding = PaddingValues(
                 start = 16.dp, end = 16.dp, top = if (workshop) 8.dp else 14.dp, bottom = 16.dp
             ),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            if (!hasFilters) {
+            if (!hasFilters && workshop) {
                 item(key = "catalog-cover", span = { GridItemSpan(maxLineSpan) }) {
-                    if (workshop) {
-                        CatalogCover(isWorkshop = true) {
-                            scope.launch { gridState.animateScrollToItem(1) }
-                        }
-                    } else {
-                        CatalogAppointmentLink(onOpenAppointments)
+                    CatalogCover(isWorkshop = true) {
+                        scope.launch { gridState.animateScrollToItem(1) }
                     }
                 }
             }
@@ -278,8 +336,6 @@ internal fun OnlineCatalogScreen(
                 item(key = "catalog-empty", span = { GridItemSpan(maxLineSpan) }) {
                     val message = when {
                         availableOnly && state.hasReferenceCatalog -> "Conéctate para verificar las existencias del taller."
-                        selectedCategory == FAVORITES_FILTER_KEY && state.favoriteProductIds.isEmpty() ->
-                            "Aún no tienes favoritos."
                         hasFilters -> "No encontramos repuestos con esos filtros."
                         else -> "Todavía no hay repuestos en el catálogo."
                     }
@@ -288,7 +344,7 @@ internal fun OnlineCatalogScreen(
                         if (hasFilters) {
                             TextButton(onClick = {
                                 voiceSearch.query = ""
-                                selectedCategory = null
+                                chosenCategory = null
                                 selectedVehicleBrand = null
                                 selectedVehicleModel = null
                                 selectedYear = null
@@ -353,9 +409,12 @@ internal fun OnlineCatalogScreen(
 private fun OnlineCatalogCategoryFilters(
     categories: List<Category>,
     selection: String?,
+    hasFavorites: Boolean,
+    state: LazyListState,
     onSelect: (String?) -> Unit
 ) {
     LazyRow(
+        state = state,
         modifier = Modifier.fillMaxWidth().selectableGroup(),
         contentPadding = PaddingValues(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(7.dp)
@@ -363,13 +422,15 @@ private fun OnlineCatalogCategoryFilters(
         item(key = "filters:all") {
             CategoryBadge(Category("", "Todos"), selection == null, { onSelect(null) }, Icons.Outlined.GridView)
         }
-        item(key = FAVORITES_FILTER_KEY) {
-            CategoryBadge(
-                Category("", "Favoritos"),
-                selection == FAVORITES_FILTER_KEY,
-                { onSelect(FAVORITES_FILTER_KEY) },
-                Icons.Outlined.FavoriteBorder
-            )
+        if (hasFavorites) {
+            item(key = FAVORITES_FILTER_KEY) {
+                CategoryBadge(
+                    Category("", "Favoritos"),
+                    selection == FAVORITES_FILTER_KEY,
+                    { onSelect(FAVORITES_FILTER_KEY) },
+                    Icons.Outlined.FavoriteBorder
+                )
+            }
         }
         items(categories, key = { catalogCategoryFilterKey(it.nombre) }) { category ->
             val key = catalogCategoryFilterKey(category.nombre)
@@ -397,47 +458,6 @@ private fun OnlineCatalogResults(title: String, count: Int) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.End
         )
-    }
-}
-
-@Composable
-private fun CatalogAppointmentLink(onClick: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    Surface(
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
-        color = colors.surface,
-        contentColor = colors.onSurface,
-        border = BorderStroke(1.dp, colors.outlineVariant)
-    ) {
-        Row(
-            modifier = Modifier.heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 7.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                Modifier.size(28.dp).background(colors.primaryContainer, MaterialTheme.shapes.small),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    Icons.Outlined.CalendarMonth,
-                    contentDescription = null,
-                    tint = colors.onPrimaryContainer,
-                    modifier = Modifier.size(16.dp)
-                )
-            }
-            Text(
-                "Agendar cita",
-                style = MaterialTheme.typography.labelLarge,
-                modifier = Modifier.weight(1f)
-            )
-            Icon(
-                Icons.AutoMirrored.Outlined.ArrowForward,
-                contentDescription = null,
-                modifier = Modifier.size(16.dp)
-            )
-        }
     }
 }
 

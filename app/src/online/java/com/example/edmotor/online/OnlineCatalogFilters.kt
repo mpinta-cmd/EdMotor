@@ -2,6 +2,7 @@ package com.example.edmotor.online
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -30,6 +31,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.edmotor.ui.components.EdMotorBottomSheet
@@ -51,27 +53,33 @@ internal fun OnlineCatalogRefinementFilters(
         .joinToString(" · ")
 
     Column(modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(
-                selected = vehicleSummary.isNotEmpty(),
-                onClick = { showVehicleFilters = true },
-                label = { Text("Vehículo y año", style = MaterialTheme.typography.labelMedium) },
-                leadingIcon = {
-                    Icon(Icons.Outlined.DirectionsCar, null, Modifier.size(FilterChipDefaults.IconSize))
-                }
-            )
-            FilterChip(
-                selected = availableOnly,
-                onClick = { onAvailableOnlyChange(!availableOnly) },
-                label = { Text("Solo disponibles", style = MaterialTheme.typography.labelMedium) },
-                leadingIcon = {
-                    Icon(
-                        if (availableOnly) Icons.Outlined.CheckCircle else Icons.Outlined.Inventory2,
-                        null,
-                        Modifier.size(FilterChipDefaults.IconSize)
-                    )
-                }
-            )
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val shareRow = maxWidth >= 284.dp && LocalDensity.current.fontScale <= 1.35f
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val chipWidth = if (shareRow) Modifier.weight(1f) else Modifier.fillMaxWidth()
+                FilterChip(
+                    modifier = chipWidth,
+                    selected = vehicleSummary.isNotEmpty(),
+                    onClick = { showVehicleFilters = true },
+                    label = { Text("Vehículo y año", style = MaterialTheme.typography.labelMedium) },
+                    leadingIcon = {
+                        Icon(Icons.Outlined.DirectionsCar, null, Modifier.size(FilterChipDefaults.IconSize))
+                    }
+                )
+                FilterChip(
+                    modifier = chipWidth,
+                    selected = availableOnly,
+                    onClick = { onAvailableOnlyChange(!availableOnly) },
+                    label = { Text("Solo disponibles", style = MaterialTheme.typography.labelMedium) },
+                    leadingIcon = {
+                        Icon(
+                            if (availableOnly) Icons.Outlined.CheckCircle else Icons.Outlined.Inventory2,
+                            null,
+                            Modifier.size(FilterChipDefaults.IconSize)
+                        )
+                    }
+                )
+            }
         }
         if (vehicleSummary.isNotEmpty()) {
             Text(

@@ -6,6 +6,11 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -189,6 +194,10 @@ private fun OnlineWorkspace(
         }
     }
     val catalogSync = state.syncStatus(OnlineResource.CATALOG)
+    val catalogAvailable = (state.configurationError == null || state.hasReferenceCatalog) &&
+        (!workshop || inventoryAccess?.locked == false) &&
+        (state.products.isNotEmpty() || !catalogSync.waitingForFirstData)
+    var catalogBarsVisible by remember(activeRoute, user?.id, accessEntry, catalogAvailable) { mutableStateOf(true) }
     val showingReferenceCatalog = activeRoute == Routes.HOME && state.hasReferenceCatalog
     val showingReferenceDetail = inProductDetail && (detailProductId ?: 0L) < 0L
     val syncNotice = when (activeRoute) {
@@ -426,13 +435,21 @@ private fun OnlineWorkspace(
             )
         },
         bottomBar = {
-            if (!inProductDetail) EdMotorBottomBar(
-                currentRoute = activeRoute,
-                pendingOrderCount = if (workshop) state.orders.count { it.status == "PENDING" } else 0,
-                pendingAppointmentCount = if (workshop) state.appointments.count { it.status == "PENDING" } else 0,
-                showOwnerStatistics = workshop && sessionResolved,
-                onNavigate = ::selectTab
-            )
+            if (!inProductDetail) {
+                AnimatedVisibility(
+                    visible = activeRoute != Routes.HOME || catalogBarsVisible,
+                    enter = expandVertically(expandFrom = Alignment.Bottom) + fadeIn(),
+                    exit = shrinkVertically(shrinkTowards = Alignment.Bottom) + fadeOut()
+                ) {
+                    EdMotorBottomBar(
+                        currentRoute = activeRoute,
+                        pendingOrderCount = if (workshop) state.orders.count { it.status == "PENDING" } else 0,
+                        pendingAppointmentCount = if (workshop) state.appointments.count { it.status == "PENDING" } else 0,
+                        showOwnerStatistics = workshop && sessionResolved,
+                        onNavigate = ::selectTab
+                    )
+                }
+            }
         },
         snackbarHost = { SnackbarHost(snackbars) }
     ) { insets ->
@@ -583,7 +600,8 @@ private fun OnlineWorkspace(
                                 onRemoveFromCart = vm::removeFromCart,
                                 onToggleFavorite = vm::toggleFavorite,
                                 voiceSearch = voiceSearch,
-                                onOpenAppointments = { openRoute(Routes.APPOINTMENTS) },
+                                barsVisible = catalogBarsVisible,
+                                onBarsVisibleChange = { catalogBarsVisible = it },
                                 onReviewOrder = { openRoute(Routes.CAR) },
                                 onOpenProduct = { productId ->
                                     detailProductId = productId
