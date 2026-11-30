@@ -8,6 +8,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasScrollToIndexAction
@@ -249,7 +250,7 @@ class AppointmentRequestScreenTest {
         }
 
         compose.onNodeWithText("Solicitar").assertDoesNotExist()
-        compose.onNodeWithText("Horario: ${formatDateTime(original.scheduledAtMillis - 2 * 60 * 60_000L)}").assertExists()
+        assertScheduleSummary("Próxima cita", original.scheduledAtMillis - 2 * 60 * 60_000L)
         appointmentList().performScrollToKey(original.id)
         compose.onNodeWithText("Cancelar cita").performScrollTo().performClick()
         compose.onNodeWithText("Confirmar cancelación").assertIsEnabled().performClick()
@@ -283,8 +284,7 @@ class AppointmentRequestScreenTest {
         compose.runOnIdle { appointments = listOf(earlier) }
         compose.onNodeWithText("Calendario").assertIsSelected()
         compose.onNodeWithText("Solicitar").assertDoesNotExist()
-        compose.onNodeWithText("Cita activa").assertExists()
-        compose.onNodeWithText("Horario: ${formatDateTime(earlier.scheduledAtMillis)}").assertExists()
+        assertScheduleSummary("Cita activa", earlier.scheduledAtMillis)
         assertAutomaticDay(earlier.scheduledAtMillis)
 
         compose.runOnIdle { appointments = listOf(later, earlier) }
@@ -370,8 +370,7 @@ class AppointmentRequestScreenTest {
         }
 
         compose.onNodeWithText("Ver citas agendadas").performClick()
-        compose.onNodeWithText("Próxima cita").assertExists()
-        compose.onNodeWithText("Horario: ${formatDateTime(next.scheduledAtMillis)}").assertExists()
+        assertScheduleSummary("Próxima cita", next.scheduledAtMillis)
         compose.onNodeWithText("Pendiente de confirmación").assertExists()
         appointmentList().performScrollToKey("calendar")
         selectDay(next.scheduledAtMillis, "1 cita")
@@ -549,8 +548,12 @@ class AppointmentRequestScreenTest {
         compose.onNodeWithContentDescription(day).performScrollTo().assertIsSelected()
     }
 
-    private fun formatDateTime(millis: Long): String =
-        SimpleDateFormat("dd/MM/yyyy · HH:mm", Locale("es", "CO")).format(Date(millis))
+    private fun assertScheduleSummary(title: String, millis: Long) {
+        appointmentList().performScrollToKey("nextAppointment")
+        compose.onNodeWithText(title).assertIsDisplayed()
+        val dateTime = SimpleDateFormat("dd/MM/yyyy · HH:mm", Locale("es", "CO")).format(Date(millis))
+        compose.onAllNodesWithText(dateTime).onFirst().assertIsDisplayed()
+    }
 
     private fun selectDay(millis: Long, count: String) {
         val date = SimpleDateFormat("d 'de' MMMM 'de' yyyy", Locale("es", "CO")).format(Date(millis))

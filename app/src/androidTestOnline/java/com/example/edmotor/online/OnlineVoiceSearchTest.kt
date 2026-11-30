@@ -22,6 +22,8 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -52,23 +54,37 @@ class OnlineVoiceSearchTest {
     fun wavesExpandVisiblyWithSpeechAndDisappearWhenDictationEnds() {
         val recognizer = FakeVoiceRecognizer()
         showSearch(recognizer)
-        val mic = compose.onNodeWithContentDescription("Buscar por voz")
+        val mic = compose.onNode(hasContentDescription("Buscar por voz") and hasClickAction())
         val inactive = mic.captureToImage()
-        mic.performClick()
+        val activeMic = compose.onNode(hasContentDescription("Detener dictado") and hasClickAction())
+        compose.mainClock.autoAdvance = false
+        try {
+            // Compare the waves without the button ripple or a change in the field text.
+            compose.runOnIdle { searchState.toggleRecognition() }
+            compose.mainClock.advanceTimeBy(96L)
+            val quiet = activeMic.captureToImage()
 
-        val activeMic = compose.onNodeWithContentDescription("Detener dictado")
-        val quiet = activeMic.captureToImage()
-        compose.runOnIdle { recognizer.level(1f) }
-        compose.mainClock.advanceTimeBy(550L)
-        val speaking = activeMic.captureToImage()
+            compose.runOnIdle { recognizer.level(1f) }
+            compose.mainClock.advanceTimeBy(1000L)
+            val speaking = activeMic.captureToImage()
 
-        val quietRadius = feedbackRadius(inactive, quiet)
-        assertTrue(quietRadius > 0)
-        assertTrue(feedbackRadius(inactive, speaking) > quietRadius)
-
-        activeMic.performClick()
-        compose.runOnIdle { recognizer.result("radiador aveo") }
-        assertEquals(0, feedbackRadius(inactive, mic.captureToImage()))
+            val quietRadius = feedbackRadius(inactive, quiet)
+            val speakingRadius = feedbackRadius(inactive, speaking)
+            assertTrue("The listening feedback is visible", quietRadius > 0)
+            assertTrue(
+                "The speech feedback expands (quiet=$quietRadius, speaking=$speakingRadius, width=${inactive.width})",
+                speakingRadius > quietRadius
+            )
+            compose.runOnIdle {
+                searchState.toggleRecognition()
+                recognizer.result("radiador aveo")
+                searchState.editQuery("")
+            }
+            compose.mainClock.advanceTimeBy(96L)
+            assertEquals(0, feedbackRadius(inactive, mic.captureToImage()))
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
     }
 
     @Test
