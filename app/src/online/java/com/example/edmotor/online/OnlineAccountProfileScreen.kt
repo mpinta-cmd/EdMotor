@@ -19,11 +19,8 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.Logout
@@ -112,19 +109,17 @@ internal fun OnlineAccountProfileScreen(
     onChooseCover: (() -> Unit)? = null,
     onRemoveCover: (() -> Unit)? = null
 ) {
-    Box(Modifier.fillMaxSize().imePadding(), contentAlignment = Alignment.TopCenter) {
-        Column(
-            Modifier.widthIn(max = 560.dp).fillMaxSize().verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            if (user == null) {
-                GuestProfileCard(onSignIn = onSignIn, onRegister = onRegister)
-                return@Column
-            }
+    if (user == null) {
+        OnlineProfileLayout(overview = { GuestProfileCard(onSignIn = onSignIn, onRegister = onRegister) })
+        return
+    }
 
+    OnlineProfileLayout(
+        modifier = Modifier.imePadding(),
+        overview = {
             AccountProfileHero(user, profile, birthdayGreeting, onChoosePhoto, onRemovePhoto, onChooseCover, onRemoveCover)
-
+        },
+        details = {
             if (profile.loading || profile.saving) {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
             }
@@ -190,7 +185,7 @@ internal fun OnlineAccountProfileScreen(
                 }
             }
         }
-    }
+    )
 }
 
 @Composable

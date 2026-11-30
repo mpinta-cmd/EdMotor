@@ -15,11 +15,14 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
@@ -76,6 +79,8 @@ import com.example.edmotor.model.appointmentDateUtcMillis
 import com.example.edmotor.navigation.Routes
 import com.example.edmotor.ui.components.EdMotorBottomBar
 import com.example.edmotor.ui.components.EdMotorMark
+import com.example.edmotor.ui.components.EdMotorSideNavigation
+import com.example.edmotor.ui.components.isEdMotorWideWindow
 import com.example.edmotor.ui.screens.CredentialAccessScreen
 import com.example.edmotor.ui.screens.DashboardEvidenceVehicle
 import com.example.edmotor.ui.screens.DashboardScreen
@@ -371,6 +376,10 @@ private fun OnlineWorkspace(
     val entry = accessEntry
     val showingAccess = entry != null && user == null && state.sessionResolution != OnlineSessionResolution.RESTORING
     val keyboardVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    val wideWindow = isEdMotorWideWindow()
+    val pendingOrders = if (workshop) state.orders.count { it.status == "PENDING" } else 0
+    val pendingAppointments = if (workshop) state.appointments.count { it.status == "PENDING" } else 0
+    val ownerStatistics = workshop && sessionResolved
     BackHandler(enabled = !keyboardVisible && (showingAccess || activeRoute != Routes.HOME)) {
         if (!showingAccess || !state.busy) {
             if (showingAccess) vm.clearMessage()
@@ -381,7 +390,7 @@ private fun OnlineWorkspace(
         }
     }
 
-    if (showingAccess && entry != null) {
+    if (showingAccess) {
         CredentialAccessScreen(
             isSubmitting = state.busy,
             message = state.configurationError ?: state.message?.text,
@@ -409,16 +418,16 @@ private fun OnlineWorkspace(
 
     Scaffold(
         topBar = {
-            if (!inProductDetail) Column {
+            if (!inProductDetail && !(wideWindow && keyboardVisible)) Column {
                 val inProfile = activeRoute == Routes.ACCOUNT_PROFILE
                 val colors = MaterialTheme.colorScheme
                 val type = MaterialTheme.typography
                 val titleHeight = with(LocalDensity.current) {
                     type.titleLarge.lineHeight.toDp() +
-                        if (inProfile) 0.dp else type.labelSmall.lineHeight.toDp()
+                        if (inProfile || wideWindow) 0.dp else type.labelSmall.lineHeight.toDp()
                 }
                 TopAppBar(
-                    expandedHeight = maxOf(60.dp, titleHeight + 12.dp),
+                    expandedHeight = maxOf(if (wideWindow) 48.dp else 60.dp, titleHeight + 12.dp),
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = colors.surface),
                     navigationIcon = {
                         if (inProfile) {
@@ -441,8 +450,8 @@ private fun OnlineWorkspace(
                                 horizontalArrangement = Arrangement.spacedBy(9.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                EdMotorMark(size = 34.dp)
-                                Column {
+                                EdMotorMark(size = if (wideWindow) 29.dp else 34.dp)
+                                val brand: @Composable () -> Unit = {
                                     Text(
                                         "EdMotor",
                                         style = MaterialTheme.typography.titleLarge,
@@ -456,6 +465,15 @@ private fun OnlineWorkspace(
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
+                                }
+                                if (wideWindow) {
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        content = { brand() }
+                                    )
+                                } else {
+                                    Column { brand() }
                                 }
                             }
                         }
@@ -509,13 +527,13 @@ private fun OnlineWorkspace(
             }
         },
         bottomBar = {
-            if (!inProductDetail) {
+            if (!inProductDetail && !wideWindow) {
                 val navigationBar: @Composable () -> Unit = {
                     EdMotorBottomBar(
                         currentRoute = activeRoute,
-                        pendingOrderCount = if (workshop) state.orders.count { it.status == "PENDING" } else 0,
-                        pendingAppointmentCount = if (workshop) state.appointments.count { it.status == "PENDING" } else 0,
-                        showOwnerStatistics = workshop && sessionResolved,
+                        pendingOrderCount = pendingOrders,
+                        pendingAppointmentCount = pendingAppointments,
+                        showOwnerStatistics = ownerStatistics,
                         onNavigate = ::selectTab
                     )
                 }
@@ -533,7 +551,15 @@ private fun OnlineWorkspace(
         },
         snackbarHost = { SnackbarHost(snackbars) }
     ) { insets ->
-        Column(Modifier.fillMaxSize().padding(insets).consumeWindowInsets(insets)) {
+        OnlineWorkspaceLayout(
+            modifier = Modifier.fillMaxSize().padding(insets).consumeWindowInsets(insets)
+                .then(if (wideWindow) Modifier.imePadding() else Modifier),
+            navigation = {
+                if (wideWindow && !inProductDetail && !keyboardVisible) {
+                    EdMotorSideNavigation(activeRoute, pendingOrders, pendingAppointments, ownerStatistics, ::selectTab)
+                }
+            }
+        ) {
             if (syncNotice != null && !waitingForSession) {
                 Column(Modifier.padding(horizontal = 16.dp)) {
                     Text(
@@ -769,6 +795,18 @@ private fun OnlineWorkspace(
             notificationOfferClosed = true
             notificationSettings = false
         }
+    }
+}
+
+@Composable
+private fun OnlineWorkspaceLayout(
+    modifier: Modifier,
+    navigation: @Composable () -> Unit,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Row(modifier) {
+        navigation()
+        Column(Modifier.weight(1f).fillMaxHeight(), content = content)
     }
 }
 

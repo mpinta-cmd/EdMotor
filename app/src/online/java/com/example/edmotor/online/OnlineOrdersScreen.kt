@@ -2,11 +2,14 @@ package com.example.edmotor.online
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -16,6 +19,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.AccessTime
@@ -68,8 +73,8 @@ internal fun OnlineCartScreen(
     onCheckout: () -> Unit,
     onBrowseCatalog: () -> Unit
 ) {
-    val colors = MaterialTheme.colorScheme
     val guest = state.user == null
+    val workshop = state.user?.role == UserRole.WORKSHOP.name
     val pending = state.pendingOrder
     val cart = pending?.items ?: state.cart
     val productsById = remember(state.products) { state.products.associateBy { it.id } }
@@ -83,79 +88,118 @@ internal fun OnlineCartScreen(
         else -> review.restriction
     }
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        item(key = "title") { OnlineSectionTitle("Carrito de compras", Icons.Outlined.ShoppingCart) }
-        if (state.user?.role == UserRole.WORKSHOP.name) {
-            item(key = "unavailable") { OnlineListNote("El carrito está disponible en el perfil de cliente.") }
-        } else if (cart.isEmpty()) {
-            item(key = "empty") {
-                OrdersEmptyState(
-                    title = "Tu carrito está vacío",
-                    description = "Agrega los repuestos que necesitas desde el catálogo.",
-                    icon = Icons.Outlined.ShoppingCart
-                ) {
-                    Button(onClick = onBrowseCatalog) {
-                        Text("Explorar repuestos")
+    val lineScroll = rememberLazyListState()
+    val summaryScroll = rememberScrollState()
+    val summary: @Composable () -> Unit = {
+        CartTotal(
+            review = review,
+            restriction = restriction,
+            pending = pending != null,
+            busy = state.busy,
+            guest = guest,
+            onCheckout = onCheckout
+        )
+    }
+
+    BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        val split = !workshop && cart.isNotEmpty() && maxWidth >= 544.dp && maxWidth > maxHeight
+        val lines: @Composable (Modifier) -> Unit = { modifier ->
+            LazyColumn(
+                state = lineScroll,
+                modifier = modifier,
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                item(key = "title") { OnlineSectionTitle("Carrito de compras", Icons.Outlined.ShoppingCart) }
+                if (workshop) {
+                    item(key = "unavailable") { OnlineListNote("El carrito está disponible en el perfil de cliente.") }
+                } else if (cart.isEmpty()) {
+                    item(key = "empty") {
+                        OrdersEmptyState(
+                            title = "Tu carrito está vacío",
+                            description = "Agrega los repuestos que necesitas desde el catálogo.",
+                            icon = Icons.Outlined.ShoppingCart
+                        ) {
+                            Button(onClick = onBrowseCatalog) { Text("Explorar repuestos") }
+                        }
                     }
+                } else {
+                    items(cartEntries, key = { it.key }) { (id, quantity) ->
+                        OnlineCartLine(
+                            vm = vm,
+                            id = id,
+                            product = productsById[id],
+                            quantity = quantity,
+                            catalogLoaded = catalog.loaded,
+                            verifyingPurchase = pending != null,
+                            enabled = !state.busy,
+                            onChange = { onQuantityChange(id, it) }
+                        )
+                    }
+                    if (!split) item(key = "total") { summary() }
                 }
+            }
+        }
+        if (split) {
+            Row(Modifier.widthIn(max = 1080.dp).fillMaxSize()) {
+                lines(Modifier.weight(0.6f).fillMaxHeight())
+                Column(
+                    Modifier.weight(0.4f).fillMaxHeight().verticalScroll(summaryScroll)
+                        .padding(start = 4.dp, end = 16.dp, top = 16.dp, bottom = 16.dp)
+                ) { summary() }
             }
         } else {
-            items(cartEntries, key = { it.key }) { (id, quantity) ->
-                OnlineCartLine(
-                    vm = vm,
-                    id = id,
-                    product = productsById[id],
-                    quantity = quantity,
-                    catalogLoaded = catalog.loaded,
-                    verifyingPurchase = pending != null,
-                    enabled = !state.busy,
-                    onChange = { onQuantityChange(id, it) }
+            lines(Modifier.widthIn(max = 680.dp).fillMaxSize())
+        }
+    }
+}
+
+@Composable
+private fun CartTotal(
+    review: OnlineCartReview,
+    restriction: String?,
+    pending: Boolean,
+    busy: Boolean,
+    guest: Boolean,
+    onCheckout: () -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        color = colors.surface,
+        border = BorderStroke(1.dp, colors.outlineVariant)
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (pending) {
+                Text("Compra por verificar", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            } else {
+                Text("Total estimado", style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
+                Text(
+                    onlinePrice(review.total),
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = colors.primary,
+                    fontWeight = FontWeight.Bold
                 )
             }
-            item(key = "total") {
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = MaterialTheme.shapes.large,
-                    color = colors.surface,
-                    border = BorderStroke(1.dp, colors.outlineVariant)
-                ) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        if (pending == null) {
-                            Text("Total estimado", style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
-                            Text(
-                                onlinePrice(review.total),
-                                style = MaterialTheme.typography.headlineMedium,
-                                color = colors.primary,
-                                fontWeight = FontWeight.Bold
-                            )
-                        } else {
-                            Text("Compra por verificar", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                        }
-                        Text(
-                            when {
-                                pending != null -> "Guardamos tus repuestos mientras verificamos la compra."
-                                restriction != null -> restriction
-                                guest -> "Inicia sesión o crea tu perfil para finalizar la compra."
-                                else -> "Revisa tus repuestos y la forma de pago antes de confirmar."
-                            },
-                            color = if (pending == null && restriction != null) colors.error else colors.onSurfaceVariant,
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                        Button(
-                            onClick = onCheckout,
-                            enabled = !state.busy && (pending != null || restriction == null),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Icon(Icons.Outlined.ShoppingCartCheckout, contentDescription = null, modifier = Modifier.size(20.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(if (pending != null) "Revisar compra" else "Ir a pagar")
-                        }
-                    }
-                }
+            Text(
+                when {
+                    pending -> "Guardamos tus repuestos mientras verificamos la compra."
+                    restriction != null -> restriction
+                    guest -> "Inicia sesión o crea tu perfil para finalizar la compra."
+                    else -> "Revisa tus repuestos y la forma de pago antes de confirmar."
+                },
+                color = if (!pending && restriction != null) colors.error else colors.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall
+            )
+            Button(
+                onClick = onCheckout,
+                enabled = !busy && (pending || restriction == null),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(Icons.Outlined.ShoppingCartCheckout, contentDescription = null, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(if (pending) "Revisar compra" else "Ir a pagar")
             }
         }
     }
@@ -289,42 +333,44 @@ internal fun OnlineOrdersScreen(
         }
     }
 
-    LazyColumn(
-        state = listState,
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        item(key = "title") {
-            OnlineSectionTitle(if (workshop) "Pedidos del taller" else "Mis pedidos", Icons.AutoMirrored.Outlined.ReceiptLong)
-        }
-        if (orders.isEmpty() && state.syncStatus(OnlineResource.ORDERS).waitingForFirstData) {
-            item(key = "loading") { LinearProgressIndicator(Modifier.fillMaxWidth()) }
-        }
-        if (state.syncStatus(OnlineResource.ORDERS).loaded && orders.isEmpty()) {
-            item(key = "empty") {
-                OrdersEmptyState(
-                    title = "Todavía no hay pedidos registrados",
-                    description = null,
-                    icon = Icons.AutoMirrored.Outlined.ReceiptLong
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.widthIn(max = 740.dp).fillMaxSize(),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item(key = "title") {
+                OnlineSectionTitle(if (workshop) "Pedidos del taller" else "Mis pedidos", Icons.AutoMirrored.Outlined.ReceiptLong)
+            }
+            if (orders.isEmpty() && state.syncStatus(OnlineResource.ORDERS).waitingForFirstData) {
+                item(key = "loading") { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+            }
+            if (state.syncStatus(OnlineResource.ORDERS).loaded && orders.isEmpty()) {
+                item(key = "empty") {
+                    OrdersEmptyState(
+                        title = "Todavía no hay pedidos registrados",
+                        description = null,
+                        icon = Icons.AutoMirrored.Outlined.ReceiptLong
+                    )
+                }
+            }
+            items(orders, key = { it.id }) { order ->
+                OnlineOrderCard(
+                    order = order,
+                    workshop = workshop,
+                    busy = state.busy,
+                    ratingsByProduct = ratingsByProduct,
+                    onOpenRating = { rating ->
+                        previousStars = rating.myRating ?: 0
+                        vm.clearRatingError(rating.productId)
+                        ratingProductId = rating.productId
+                    },
+                    onAccept = { vm.decideOrder(order.id, OrderStatus.CONFIRMED) },
+                    onReject = { vm.decideOrder(order.id, OrderStatus.REJECTED) },
+                    onComplete = { vm.decideOrder(order.id, OrderStatus.COMPLETED) }
                 )
             }
-        }
-        items(orders, key = { it.id }) { order ->
-            OnlineOrderCard(
-                order = order,
-                workshop = workshop,
-                busy = state.busy,
-                ratingsByProduct = ratingsByProduct,
-                onOpenRating = { rating ->
-                    previousStars = rating.myRating ?: 0
-                    vm.clearRatingError(rating.productId)
-                    ratingProductId = rating.productId
-                },
-                onAccept = { vm.decideOrder(order.id, OrderStatus.CONFIRMED) },
-                onReject = { vm.decideOrder(order.id, OrderStatus.REJECTED) },
-                onComplete = { vm.decideOrder(order.id, OrderStatus.COMPLETED) }
-            )
         }
     }
 

@@ -3,7 +3,9 @@ package com.example.edmotor.ui.screens
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -17,6 +19,7 @@ import androidx.compose.material.icons.outlined.DirectionsCar
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DisplayMode
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -35,6 +38,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -90,55 +95,70 @@ internal fun AppointmentRequestForm(
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold
             )
-            AppointmentOptionMenu(
-                label = selectedVehicle?.let(::vehicleLabel) ?: "Seleccionar vehículo",
-                options = vehicles,
-                enabled = !isProcessing,
-                labelFor = ::vehicleLabel,
-                onSelect = { vehicleId = it.id },
-                leadingIcon = { Icon(Icons.Outlined.DirectionsCar, contentDescription = null) }
-            )
-            if (vehicles.isEmpty()) {
-                Text(
-                    "Registra un vehículo en Mi Garaje para solicitar una cita.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodySmall
-                )
-                if (onOpenGarage != null) {
-                    OutlinedButton(onClick = onOpenGarage, enabled = !isProcessing) {
-                        Text("Ir a Mi Garaje")
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val split = maxWidth / LocalDensity.current.fontScale.coerceAtLeast(1f) >= 510.dp
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    maxItemsInEachRow = if (split) 2 else 1,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    val fieldGroup = if (split) Modifier.weight(1f) else Modifier.fillMaxWidth()
+                    Column(fieldGroup, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        AppointmentOptionMenu(
+                            label = selectedVehicle?.let(::vehicleLabel) ?: "Seleccionar vehículo",
+                            options = vehicles,
+                            enabled = !isProcessing,
+                            labelFor = ::vehicleLabel,
+                            onSelect = { vehicleId = it.id },
+                            leadingIcon = { Icon(Icons.Outlined.DirectionsCar, contentDescription = null) }
+                        )
+                        if (vehicles.isEmpty()) {
+                            Text(
+                                "Registra un vehículo en Mi Garaje para solicitar una cita.",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            if (onOpenGarage != null) {
+                                OutlinedButton(onClick = onOpenGarage, enabled = !isProcessing) {
+                                    Text("Ir a Mi Garaje")
+                                }
+                            }
+                        }
+                        AppointmentOptionMenu(
+                            label = availableService ?: "Seleccionar tipo de servicio",
+                            options = AppointmentServiceType.options,
+                            enabled = !isProcessing,
+                            labelFor = { it },
+                            onSelect = { service = it }
+                        )
+                    }
+                    Column(fieldGroup, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        AppointmentDateButton(
+                            date = selectedDate,
+                            minimumDate = minimumDate,
+                            enabled = !isProcessing,
+                            onSelect = { newDate ->
+                                selectedDate = newDate
+                                selectedTime = null
+                            }
+                        )
+                        AppointmentTimeMenu(
+                            slots = slots,
+                            selectedTime = selectedSlot?.time,
+                            enabled = !isProcessing,
+                            onSelect = { selectedTime = it }
+                        )
+                        if (selectedSlot == null) {
+                            Text(
+                                if (slots.isEmpty()) "Elige otra fecha para encontrar horarios."
+                                else "Elige una hora con al menos 15 minutos de anticipación.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
                     }
                 }
-            }
-            AppointmentOptionMenu(
-                label = availableService ?: "Seleccionar tipo de servicio",
-                options = AppointmentServiceType.options,
-                enabled = !isProcessing,
-                labelFor = { it },
-                onSelect = { service = it }
-            )
-            AppointmentDateButton(
-                date = selectedDate,
-                minimumDate = minimumDate,
-                enabled = !isProcessing,
-                onSelect = { newDate ->
-                    selectedDate = newDate
-                    selectedTime = null
-                }
-            )
-            AppointmentTimeMenu(
-                slots = slots,
-                selectedTime = selectedSlot?.time,
-                enabled = !isProcessing,
-                onSelect = { selectedTime = it }
-            )
-            if (selectedSlot == null) {
-                Text(
-                    if (slots.isEmpty()) "Elige otra fecha para encontrar horarios."
-                    else "Elige una hora con al menos 15 minutos de anticipación.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error
-                )
             }
             extraFields?.invoke()
             Button(
@@ -290,11 +310,12 @@ internal fun AppointmentDatePicker(
     }
     val state = rememberDatePickerState(
         initialSelectedDateMillis = maxOf(date, minimumDate ?: date),
+        initialDisplayMode = if (LocalConfiguration.current.screenHeightDp < 430) DisplayMode.Input else DisplayMode.Picker,
         selectableDates = selectableDates
     )
     EdMotorBottomSheet(
         onDismissRequest = onDismiss,
-        scrollBody = false,
+        scrollBody = true,
         bodyHorizontalPadding = 0.dp,
         text = { DatePicker(state = state) },
         confirmButton = {

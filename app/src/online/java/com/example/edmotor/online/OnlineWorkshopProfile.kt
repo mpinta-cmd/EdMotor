@@ -2,18 +2,13 @@ package com.example.edmotor.online
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Info
@@ -79,12 +74,8 @@ internal fun OnlineWorkshopProfilePane(
         profile.cover.takeIf { details?.showAvatar == true && details.coverVersion != null }
     }
 
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        Column(
-            modifier = Modifier.widthIn(max = 560.dp).fillMaxSize().verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
+    OnlineProfileLayout(
+        overview = {
             OnlineProfileCover(
                 displayName = ownerName ?: "EdMotor",
                 avatar = avatar,
@@ -103,7 +94,8 @@ internal fun OnlineWorkshopProfilePane(
                     Text("Editar ficha del taller", modifier = Modifier.padding(start = 8.dp))
                 }
             }
-
+        },
+        details = {
             if (profile.loading || profile.saving) {
                 LinearProgressIndicator(
                     Modifier.fillMaxWidth().semantics {
@@ -136,7 +128,7 @@ internal fun OnlineWorkshopProfilePane(
                 }
             }
         }
-    }
+    )
 
     if (isWorkshop && editorOpen && details != null) {
         WorkshopProfileEditor(profile, details, onSave) { editorOpen = false }

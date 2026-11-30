@@ -4,7 +4,10 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -12,7 +15,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
@@ -29,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 
@@ -92,6 +98,30 @@ internal fun OnlineProfileTabs(
         ) { page ->
             pageState.SaveableStateProvider(page) {
                 if (page == 0) personalProfile() else workshopProfile()
+            }
+        }
+    }
+}
+
+@Composable
+internal fun OnlineProfileLayout(
+    overview: @Composable ColumnScope.() -> Unit,
+    details: (@Composable ColumnScope.() -> Unit)? = null,
+    modifier: Modifier = Modifier
+) {
+    BoxWithConstraints(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        val wide = maxWidth / LocalDensity.current.fontScale.coerceAtLeast(1f) >= 576.dp && details != null
+        FlowRow(
+            modifier = Modifier.widthIn(max = if (wide) 960.dp else 560.dp).fillMaxSize()
+                .verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
+            maxItemsInEachRow = if (wide) 2 else 1,
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            val pane = if (wide) Modifier.weight(1f) else Modifier.fillMaxWidth()
+            Column(pane, verticalArrangement = Arrangement.spacedBy(16.dp), content = overview)
+            if (details != null) {
+                Column(pane, verticalArrangement = Arrangement.spacedBy(16.dp), content = details)
             }
         }
     }

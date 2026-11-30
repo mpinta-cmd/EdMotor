@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -17,6 +18,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
@@ -32,6 +35,7 @@ import androidx.compose.material.icons.outlined.DirectionsCar
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material3.Icon
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -51,6 +55,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -73,6 +78,28 @@ private val badgeVerticalPadding = 2.dp
 private val tabGap = 2.dp
 private const val maxBadgeDisplay = "99+"
 
+private fun EdMotorTab.pendingCount(orders: Int, appointments: Int): Int = when (route) {
+    Routes.PROFILE -> orders
+    Routes.APPOINTMENTS -> appointments
+    else -> 0
+}
+
+@Composable
+private fun rememberTabPosition(activeIndex: Int, tabCount: Int): LazyListState {
+    val state = rememberLazyListState(initialFirstVisibleItemIndex = activeIndex.coerceAtLeast(0))
+    LaunchedEffect(activeIndex, tabCount) {
+        if (activeIndex >= 0) {
+            val layout = state.layoutInfo
+            val fullyVisible = layout.visibleItemsInfo.any { item ->
+                item.index == activeIndex && item.offset >= layout.viewportStartOffset &&
+                    item.offset + item.size <= layout.viewportEndOffset
+            }
+            if (!fullyVisible) state.animateScrollToItem(activeIndex)
+        }
+    }
+    return state
+}
+
 @Composable
 fun EdMotorBottomBar(
     currentRoute: String?,
@@ -89,18 +116,7 @@ fun EdMotorBottomBar(
     val badgeStyle = labelStyle.copy(fontWeight = FontWeight.Bold)
     val density = LocalDensity.current
     val iconLaneHeight = maxOf(28.dp, with(density) { badgeStyle.lineHeight.toDp() } + badgeVerticalPadding * 2)
-    val tabsState = rememberLazyListState(initialFirstVisibleItemIndex = activeIndex.coerceAtLeast(0))
-
-    LaunchedEffect(activeIndex, showOwnerStatistics) {
-        if (activeIndex >= 0) {
-            val layout = tabsState.layoutInfo
-            val isFullyVisible = layout.visibleItemsInfo.any { item ->
-                item.index == activeIndex && item.offset >= layout.viewportStartOffset &&
-                        item.offset + item.size <= layout.viewportEndOffset
-            }
-            if (!isFullyVisible) tabsState.animateScrollToItem(activeIndex)
-        }
-    }
+    val tabsState = rememberTabPosition(activeIndex, visibleTabs.size)
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -121,15 +137,10 @@ fun EdMotorBottomBar(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     items(visibleTabs, key = { it.route }) { tab ->
-                        val count = when (tab.route) {
-                            Routes.PROFILE -> pendingOrderCount
-                            Routes.APPOINTMENTS -> pendingAppointmentCount
-                            else -> 0
-                        }
                         EdMotorTabButton(
                             tab = tab,
                             selected = tab.route == activeRoute,
-                            count = count,
+                            count = tab.pendingCount(pendingOrderCount, pendingAppointmentCount),
                             labelStyle = labelStyle,
                             badgeStyle = badgeStyle,
                             iconLaneHeight = iconLaneHeight,
@@ -144,6 +155,53 @@ fun EdMotorBottomBar(
 }
 
 @Composable
+internal fun EdMotorSideNavigation(
+    currentRoute: String,
+    pendingOrderCount: Int,
+    pendingAppointmentCount: Int,
+    showOwnerStatistics: Boolean,
+    onNavigate: (String) -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    val visibleTabs = if (showOwnerStatistics) ownerTabs else tabs
+    val activeRoute = if (currentRoute == Routes.ORDER_MANAGEMENT) Routes.PROFILE else currentRoute
+    val activeIndex = visibleTabs.indexOfFirst { it.route == activeRoute }
+    val tabsState = rememberTabPosition(activeIndex, visibleTabs.size)
+    val label = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.sp)
+    val badge = label.copy(fontWeight = FontWeight.Bold)
+    val density = LocalDensity.current
+    val iconLane = maxOf(24.dp, with(density) { badge.lineHeight.toDp() } + badgeVerticalPadding * 2)
+
+    Row(Modifier.fillMaxHeight().width(92.dp)) {
+        Surface(
+            modifier = Modifier.weight(1f).fillMaxHeight(),
+            color = colors.surface
+        ) {
+            LazyColumn(
+                modifier = Modifier.fillMaxHeight().padding(horizontal = 5.dp).selectableGroup(),
+                state = tabsState,
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                items(visibleTabs, key = { it.route }) { tab ->
+                    EdMotorTabButton(
+                        tab = tab,
+                        selected = tab.route == activeRoute,
+                        count = tab.pendingCount(pendingOrderCount, pendingAppointmentCount),
+                        labelStyle = label,
+                        badgeStyle = badge,
+                        iconLaneHeight = iconLane,
+                        modifier = Modifier.fillMaxWidth(),
+                        compact = true,
+                        onClick = { if (tab.route != currentRoute) onNavigate(tab.route) }
+                    )
+                }
+            }
+        }
+        VerticalDivider(color = colors.outlineVariant)
+    }
+}
+
+@Composable
 private fun EdMotorTabButton(
     tab: EdMotorTab,
     selected: Boolean,
@@ -152,6 +210,7 @@ private fun EdMotorTabButton(
     badgeStyle: TextStyle,
     iconLaneHeight: Dp,
     modifier: Modifier,
+    compact: Boolean = false,
     onClick: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
@@ -165,7 +224,7 @@ private fun EdMotorTabButton(
     )
     Column(
         modifier = modifier
-            .heightIn(min = 59.dp)
+            .heightIn(min = if (compact) 48.dp else 59.dp)
             .clip(MaterialTheme.shapes.medium)
             .selectable(selected = selected, role = Role.Tab, onClick = onClick)
             .semantics {
@@ -178,7 +237,7 @@ private fun EdMotorTabButton(
                     }
                 }
             }
-            .padding(horizontal = tabHorizontalPadding, vertical = 5.dp),
+            .padding(horizontal = tabHorizontalPadding, vertical = if (compact) 2.dp else 5.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)
     ) {
@@ -216,8 +275,9 @@ private fun EdMotorTabButton(
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
             color = contentColor,
             textAlign = TextAlign.Center,
-            maxLines = 1,
-            softWrap = false,
+            maxLines = if (compact) 2 else 1,
+            softWrap = compact,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.fillMaxWidth()
         )
 

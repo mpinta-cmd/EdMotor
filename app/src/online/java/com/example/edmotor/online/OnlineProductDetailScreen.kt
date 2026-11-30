@@ -4,11 +4,13 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -74,6 +76,7 @@ internal fun OnlineProductDetailScreen(
     val product = state.products.firstOrNull { it.id == productId } ?: referenceCatalogProduct(productId)
     var editing by rememberSaveable(productId) { mutableStateOf(false) }
     var confirmingRemoval by rememberSaveable(productId) { mutableStateOf(false) }
+    val detailScroll = rememberScrollState()
 
     Column(
         modifier = Modifier.fillMaxSize().background(colors.background),
@@ -132,33 +135,14 @@ internal fun OnlineProductDetailScreen(
             return@Column
         }
 
-        Column(
-            modifier = Modifier.weight(1f).widthIn(max = 680.dp).fillMaxWidth()
-                .verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    product.category,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = colors.primary
-                )
-                Text(
-                    product.name,
-                    modifier = Modifier.semantics { heading() },
-                    style = MaterialTheme.typography.headlineSmall
-                )
-                if (!isReference) OnlineProductRating(product, detailed = true)
-            }
-
-            DetailPricing(product, isReference)
-
+        val photo: @Composable (Modifier, Modifier) -> Unit = { frame, image ->
             Surface(
+                modifier = frame,
                 color = EdMotorPhotoMatte,
                 shape = MaterialTheme.shapes.large,
                 border = BorderStroke(1.dp, colors.outlineVariant)
             ) {
-                Box(Modifier.fillMaxWidth().heightIn(min = 150.dp, max = 208.dp).aspectRatio(1.9f)) {
+                Box(image) {
                     OnlineProductPhoto(
                         vm,
                         product.displayPhotoUrl,
@@ -178,6 +162,44 @@ internal fun OnlineProductDetailScreen(
                         )
                     }
                 }
+            }
+        }
+        val actions: @Composable () -> Unit = {
+            if (!isReference) {
+                ProductDetailFooter(
+                    product = product,
+                    state = state,
+                    quantity = quantity,
+                    workshop = workshop,
+                    onAdd = { vm.addToCart(product.id) },
+                    onRemove = { vm.removeFromCart(product.id) },
+                    onEdit = { editing = true },
+                    onDeactivate = { confirmingRemoval = true }
+                )
+            }
+        }
+        val details: @Composable (Boolean) -> Unit = { includePhoto ->
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    product.category,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.primary
+                )
+                Text(
+                    product.name,
+                    modifier = Modifier.semantics { heading() },
+                    style = MaterialTheme.typography.headlineSmall
+                )
+                if (!isReference) OnlineProductRating(product, detailed = true)
+            }
+
+            DetailPricing(product, isReference)
+
+            if (includePhoto) {
+                photo(
+                    Modifier,
+                    Modifier.fillMaxWidth().heightIn(min = 150.dp, max = 208.dp).aspectRatio(1.9f)
+                )
             }
 
             Surface(
@@ -218,18 +240,38 @@ internal fun OnlineProductDetailScreen(
             }
         }
 
-        if (isReference) return@Column
-
-        ProductDetailFooter(
-            product = product,
-            state = state,
-            quantity = quantity,
-            workshop = workshop,
-            onAdd = { vm.addToCart(product.id) },
-            onRemove = { vm.removeFromCart(product.id) },
-            onEdit = { editing = true },
-            onDeactivate = { confirmingRemoval = true }
-        )
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+            val split = maxWidth >= 600.dp && maxWidth > maxHeight
+            val fixedActions = maxHeight >= 170.dp
+            val content: @Composable (Modifier, Boolean) -> Unit = { modifier, includePhoto ->
+                Column(modifier) {
+                    Column(
+                        modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(detailScroll)
+                            .padding(
+                                horizontal = if (split) 0.dp else 16.dp,
+                                vertical = if (split) 0.dp else 16.dp
+                            ),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        details(includePhoto)
+                        if (!fixedActions) actions()
+                    }
+                    if (fixedActions) actions()
+                }
+            }
+            if (split) {
+                Row(
+                    Modifier.widthIn(max = 1080.dp).fillMaxWidth().fillMaxHeight()
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    photo(Modifier.weight(0.42f).fillMaxHeight(), Modifier.fillMaxSize())
+                    content(Modifier.weight(0.58f).fillMaxHeight(), false)
+                }
+            } else {
+                content(Modifier.widthIn(max = 680.dp).fillMaxWidth().fillMaxHeight(), true)
+            }
+        }
 
         if (workshop && editing) {
             OnlineProductEditor(vm, state, product, onDismiss = { editing = false })

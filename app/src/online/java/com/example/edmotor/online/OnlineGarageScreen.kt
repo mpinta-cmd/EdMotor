@@ -3,6 +3,7 @@ package com.example.edmotor.online
 import android.content.Context
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -12,8 +13,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
@@ -46,6 +50,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
@@ -145,169 +150,173 @@ internal fun OnlineGarageScreen(
             .maxByOrNull { it.finishedAtMillis ?: 0L }
     }
 
-    Column(Modifier.fillMaxSize()) {
-        GarageHeader(profileName = user.displayName, onLogout = { vm.logout() })
-        LazyColumn(
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            if (vehiclesSync.waitingForFirstData) {
-                item(key = "loading") { LinearProgressIndicator(Modifier.fillMaxWidth()) }
-            }
-            val message = state.message
-            if (message != null) {
-                item(key = "message") {
-                    Surface(
-                        shape = MaterialTheme.shapes.medium,
-                        color = if (message.isError) colors.errorContainer else colors.primaryContainer,
-                        contentColor = if (message.isError) colors.onErrorContainer else colors.onPrimaryContainer
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(message.text, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                            TextButton(onClick = vm::clearMessage) { Text("Cerrar") }
-                        }
-                    }
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        Column(Modifier.widthIn(max = 1040.dp).fillMaxSize()) {
+            GarageHeader(profileName = user.displayName, onLogout = { vm.logout() })
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(minSize = 280.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)),
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                if (vehiclesSync.waitingForFirstData) {
+                    item(key = "loading", span = { GridItemSpan(maxLineSpan) }) { LinearProgressIndicator(Modifier.fillMaxWidth()) }
                 }
-            }
-            if (pickup != null) {
-                item(key = "pickup") {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = MaterialTheme.shapes.large,
-                        color = colors.primaryContainer,
-                        contentColor = colors.onPrimaryContainer
-                    ) {
-                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Outlined.CheckCircle, contentDescription = null, modifier = Modifier.size(24.dp))
-                                Text(
-                                    "Listo para recoger",
-                                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                            Text(
-                                "${pickup.vehicleBrand} ${pickup.vehicleModel} · ${pickup.vehicleYear}",
-                                style = MaterialTheme.typography.titleSmall
-                            )
-                            pickup.finishedAtMillis?.let {
-                                Text(
-                                    "Terminada el ${formatAppointmentDateTime(it, onlineWorkshopTimeZone)}",
-                                    style = MaterialTheme.typography.bodySmall
-                                )
-                            }
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Button(onClick = { onOpenAppointment(pickup) }) { Text("Ver cita") }
-                                TextButton(onClick = {
-                                    val seenAt = pickup.finishedAtMillis ?: return@TextButton
-                                    acknowledgedAt = seenAt
-                                    noticePreferences.edit().putLong(noticeKey, seenAt).apply()
-                                }) { Text("Entendido") }
-                            }
-                        }
-                    }
-                }
-            }
-            item(key = "controls") {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (!isWorkshop) {
-                        Button(
-                            onClick = {
-                                submittedVehicle = false
-                                showVehicleForm = true
-                            },
-                            enabled = !state.busy,
-                            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
-                            shape = MaterialTheme.shapes.medium
-                        ) {
-                            Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Text("Registrar mi vehículo", modifier = Modifier.padding(start = 6.dp))
-                        }
-                    }
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = onOpenOrders, shape = MaterialTheme.shapes.medium) {
-                            Icon(Icons.Outlined.ShoppingBag, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Text(if (isWorkshop) "Pedidos" else "Mis compras", modifier = Modifier.padding(start = 6.dp))
-                        }
-                        TextButton(onClick = { vm.refresh() }, enabled = !state.busy) {
-                            Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Text("Actualizar", modifier = Modifier.padding(start = 6.dp))
-                        }
-                    }
-                }
-            }
-            item(key = "heading") {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        if (isWorkshop) "Clientes y vehículos" else "Mis vehículos",
-                        modifier = Modifier.weight(1f).semantics { heading() },
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
-                    )
-                    if (visibleVehicles.isNotEmpty()) {
+                val message = state.message
+                if (message != null) {
+                    item(key = "message", span = { GridItemSpan(maxLineSpan) }) {
                         Surface(
-                            shape = MaterialTheme.shapes.small,
-                            color = colors.surfaceContainerHigh,
-                            contentColor = colors.onSurfaceVariant
+                            shape = MaterialTheme.shapes.medium,
+                            color = if (message.isError) colors.errorContainer else colors.primaryContainer,
+                            contentColor = if (message.isError) colors.onErrorContainer else colors.onPrimaryContainer
                         ) {
-                            Text(
-                                if (visibleVehicles.size == 1) "1 vehículo" else "${visibleVehicles.size} vehículos",
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                style = MaterialTheme.typography.labelMedium
-                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(message.text, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                                TextButton(onClick = vm::clearMessage) { Text("Cerrar") }
+                            }
                         }
                     }
                 }
-            }
-            if (visibleVehicles.isEmpty() && vehiclesSync.loaded) {
-                item(key = "empty") {
-                    GarageEmptyState(
-                        Icons.Outlined.DirectionsCar,
-                        if (isWorkshop) "Aún no hay vehículos de clientes" else "Tu garaje está vacío",
-                        if (isWorkshop) "Los vehículos aparecen cuando un cliente los registra."
-                        else "Registra tu vehículo para solicitar citas y consultar su historial.",
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                if (pickup != null) {
+                    item(key = "pickup", span = { GridItemSpan(maxLineSpan) }) {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = MaterialTheme.shapes.large,
+                            color = colors.primaryContainer,
+                            contentColor = colors.onPrimaryContainer
+                        ) {
+                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Outlined.CheckCircle, contentDescription = null, modifier = Modifier.size(24.dp))
+                                    Text(
+                                        "Listo para recoger",
+                                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                Text(
+                                    "${pickup.vehicleBrand} ${pickup.vehicleModel} · ${pickup.vehicleYear}",
+                                    style = MaterialTheme.typography.titleSmall
+                                )
+                                pickup.finishedAtMillis?.let {
+                                    Text(
+                                        "Terminada el ${formatAppointmentDateTime(it, onlineWorkshopTimeZone)}",
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                }
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Button(onClick = { onOpenAppointment(pickup) }) { Text("Ver cita") }
+                                    TextButton(onClick = {
+                                        val seenAt = pickup.finishedAtMillis ?: return@TextButton
+                                        acknowledgedAt = seenAt
+                                        noticePreferences.edit().putLong(noticeKey, seenAt).apply()
+                                    }) { Text("Entendido") }
+                                }
+                            }
+                        }
+                    }
                 }
-            } else if (isWorkshop) {
-                clientsAndVehicles.forEach { vehicles ->
-                    val clientVehicle = vehicles.first()
-                    item(key = "client_${clientVehicle.clientId}") {
+                item(key = "controls", span = { GridItemSpan(maxLineSpan) }) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (!isWorkshop) {
+                            Button(
+                                onClick = {
+                                    submittedVehicle = false
+                                    showVehicleForm = true
+                                },
+                                enabled = !state.busy,
+                                modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
+                                shape = MaterialTheme.shapes.medium
+                            ) {
+                                Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Text("Registrar mi vehículo", modifier = Modifier.padding(start = 6.dp))
+                            }
+                        }
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = onOpenOrders, shape = MaterialTheme.shapes.medium) {
+                                Icon(Icons.Outlined.ShoppingBag, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Text(if (isWorkshop) "Pedidos" else "Mis compras", modifier = Modifier.padding(start = 6.dp))
+                            }
+                            TextButton(onClick = { vm.refresh() }, enabled = !state.busy) {
+                                Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Text("Actualizar", modifier = Modifier.padding(start = 6.dp))
+                            }
+                        }
+                    }
+                }
+                item(key = "heading", span = { GridItemSpan(maxLineSpan) }) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Text(
-                            clientVehicle.clientName.ifBlank { "Cliente" },
-                            modifier = Modifier.padding(top = 4.dp).semantics { heading() },
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = colors.onSurface
+                            if (isWorkshop) "Clientes y vehículos" else "Mis vehículos",
+                            modifier = Modifier.weight(1f).semantics { heading() },
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                        if (visibleVehicles.isNotEmpty()) {
+                            Surface(
+                                shape = MaterialTheme.shapes.small,
+                                color = colors.surfaceContainerHigh,
+                                contentColor = colors.onSurfaceVariant
+                            ) {
+                                Text(
+                                    if (visibleVehicles.size == 1) "1 vehículo" else "${visibleVehicles.size} vehículos",
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    style = MaterialTheme.typography.labelMedium
+                                )
+                            }
+                        }
+                    }
+                }
+                if (visibleVehicles.isEmpty() && vehiclesSync.loaded) {
+                    item(key = "empty", span = { GridItemSpan(maxLineSpan) }) {
+                        GarageEmptyState(
+                            Icons.Outlined.DirectionsCar,
+                            if (isWorkshop) "Aún no hay vehículos de clientes" else "Tu garaje está vacío",
+                            if (isWorkshop) "Los vehículos aparecen cuando un cliente los registra."
+                            else "Registra tu vehículo para solicitar citas y consultar su historial.",
+                            modifier = Modifier.fillMaxWidth()
                         )
                     }
-                    items(vehicles, key = { it.id }) { vehicle ->
-                        OnlineVehicleCard(
-                            vehicle,
-                            onOpenHistory = { historyVehicleId = vehicle.id },
-                            registerEnabled = !state.busy,
-                            onRegisterMaintenance = {
-                                directVehicleId = vehicle.id
-                                directRequestId = UUID.randomUUID().toString()
+                } else if (isWorkshop) {
+                    clientsAndVehicles.forEach { vehicles ->
+                        val clientVehicle = vehicles.first()
+                        item(key = "client_${clientVehicle.clientId}", span = { GridItemSpan(maxLineSpan) }) {
+                            Text(
+                                clientVehicle.clientName.ifBlank { "Cliente" },
+                                modifier = Modifier.padding(top = 4.dp).semantics { heading() },
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.onSurface
+                            )
+                        }
+                        items(vehicles, key = { it.id }) { vehicle ->
+                            OnlineVehicleCard(
+                                vehicle,
+                                onOpenHistory = { historyVehicleId = vehicle.id },
+                                registerEnabled = !state.busy,
+                                onRegisterMaintenance = {
+                                    directVehicleId = vehicle.id
+                                    directRequestId = UUID.randomUUID().toString()
+                                }
+                            ) {
+                                OnlineGarageMileage(vm, state, vehicle, preventiveChanges[vehicle.id].orEmpty(), canEdit = false)
                             }
-                        ) {
-                            OnlineGarageMileage(vm, state, vehicle, preventiveChanges[vehicle.id].orEmpty(), canEdit = false)
                         }
                     }
-                }
-            } else {
-                items(visibleVehicles, key = { it.id }) { vehicle ->
-                    OnlineVehicleCard(vehicle, onOpenHistory = { historyVehicleId = vehicle.id }) {
-                        OnlineGarageMileage(vm, state, vehicle, preventiveChanges[vehicle.id].orEmpty(), canEdit = true)
+                } else {
+                    items(visibleVehicles, key = { it.id }) { vehicle ->
+                        OnlineVehicleCard(vehicle, onOpenHistory = { historyVehicleId = vehicle.id }) {
+                            OnlineGarageMileage(vm, state, vehicle, preventiveChanges[vehicle.id].orEmpty(), canEdit = true)
+                        }
                     }
                 }
             }

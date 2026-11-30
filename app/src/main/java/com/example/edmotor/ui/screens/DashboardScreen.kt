@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -73,6 +74,7 @@ import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -99,6 +101,7 @@ import com.example.edmotor.dashboard.dashboardCaptureFrame
 import com.example.edmotor.dashboard.dashboardIndicators
 import com.example.edmotor.dashboard.encodeDashboardPhoto
 import com.example.edmotor.dashboard.rememberDashboardSensorGuidance
+import com.example.edmotor.ui.components.isEdMotorWideWindow
 import com.example.edmotor.dashboard.scanFramedDashboard
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
@@ -208,6 +211,8 @@ internal fun DashboardScreen(
         return
     }
 
+    val wide = isEdMotorWideWindow()
+    val previewHeight = (LocalConfiguration.current.screenHeightDp - 124).coerceIn(120, 270).dp
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
@@ -229,102 +234,121 @@ internal fun DashboardScreen(
                         !hasCamera -> Text("No hay una cámara disponible en este dispositivo. Puedes consultar la guía de testigos.")
                         cameraOpen && permissionGranted -> {
                             val sensorGuidance = rememberDashboardSensorGuidance(active = true)
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    "Cámara de Testigos",
-                                    modifier = Modifier.weight(1f).semantics { heading() },
-                                    style = MaterialTheme.typography.titleLarge,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                IconButton(onClick = { closeCamera() }) {
-                                    Icon(Icons.Outlined.Close, contentDescription = "Cerrar cámara")
-                                }
-                            }
-                            Box(
-                                modifier = Modifier.fillMaxWidth().aspectRatio(4f / 3f)
-                                    .clip(RoundedCornerShape(14.dp)).background(Color(0xFF0A1120))
-                            ) {
-                                DashboardCamera(
-                                    captureSignal = captureSignal,
-                                    onReadyChanged = { ready ->
-                                        cameraReady = cameraOpen && ready
-                                        if (!ready) awaitingFrame = false
-                                    },
-                                    onFrame = { bitmap ->
-                                        if (cameraOpen && awaitingFrame) {
-                                            val capturedAt = System.currentTimeMillis()
-                                            closeCamera()
-                                            analyzing = true
-                                            analysisJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
-                                                try {
-                                                    val (reading, jpeg) = withContext(Dispatchers.Default) {
-                                                        val scan = try {
-                                                            scanFramedDashboard(bitmap)
-                                                        } catch (_: RuntimeException) {
-                                                            null
-                                                        }
-                                                        scan to encodeDashboardPhoto(bitmap)
-                                                    }
-                                                    result = reading
-                                                    photoDraft = jpeg?.let { DashboardPhotoDraft(it, capturedAt) }
-                                                    issue = when {
-                                                        jpeg == null -> "No pudimos preparar la foto. Repite la toma para guardarla."
-                                                        reading == null -> "No pudimos analizar el tablero. Puedes guardar la foto y elegir un testigo."
-                                                        else -> null
-                                                    }
-                                                } catch (cancelled: CancellationException) {
-                                                    throw cancelled
-                                                } catch (_: Exception) {
-                                                    issue = "No se pudo analizar la imagen. Vuelve a intentar el escaneo."
-                                                } finally {
-                                                    bitmap.recycle()
-                                                    analyzing = false
-                                                }
-                                            }
-                                        } else {
-                                            bitmap.recycle()
-                                        }
-                                    },
-                                    onError = {
-                                        closeCamera()
-                                        issue = it
-                                    },
-                                    modifier = Modifier.matchParentSize()
-                                )
-                                DashboardCaptureGuide(
-                                    modifier = Modifier.matchParentSize(),
-                                    stability = if (cameraReady) sensorGuidance.stability else DashboardStability.Waiting
-                                )
-                                if (!cameraReady) {
-                                    Surface(
-                                        modifier = Modifier.align(Alignment.BottomCenter).padding(10.dp),
-                                        color = colors.surface,
-                                        shape = RoundedCornerShape(10.dp)
-                                    ) {
-                                        Text(
-                                            "Iniciando cámara…",
-                                            modifier = Modifier.padding(vertical = 6.dp, horizontal = 10.dp),
-                                            style = MaterialTheme.typography.bodySmall
-                                        )
+                            val title: @Composable () -> Unit = {
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        "Cámara de Testigos",
+                                        modifier = Modifier.weight(1f).semantics { heading() },
+                                        style = MaterialTheme.typography.titleLarge
+                                    )
+                                    IconButton(onClick = { closeCamera() }) {
+                                        Icon(Icons.Outlined.Close, contentDescription = "Cerrar cámara")
                                     }
                                 }
                             }
-                            if (cameraReady) DashboardCaptureHints(sensorGuidance)
-                            Text(
-                                "Solo se analiza el área clara. Acerca la cámara a los testigos y evita los reflejos.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = colors.onSurfaceVariant
-                            )
-                            Button(
-                                onClick = {
-                                    issue = null
-                                    result = null
-                                    awaitingFrame = true
-                                    captureSignal++
-                                },
-                                enabled = cameraReady && !awaitingFrame,
-                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                            ) { Text(if (awaitingFrame) "Capturando…" else "Escanear tablero") }
+                            val preview: @Composable () -> Unit = {
+                                Box(
+                                    modifier = Modifier.fillMaxWidth()
+                                        .then(if (wide) Modifier.height(previewHeight) else Modifier.aspectRatio(4f / 3f))
+                                        .clip(RoundedCornerShape(14.dp)).background(Color(0xFF0A1120))
+                                ) {
+                                    DashboardCamera(
+                                        captureSignal = captureSignal,
+                                        onReadyChanged = { ready ->
+                                            cameraReady = cameraOpen && ready
+                                            if (!ready) awaitingFrame = false
+                                        },
+                                        onFrame = { bitmap ->
+                                            if (cameraOpen && awaitingFrame) {
+                                                val capturedAt = System.currentTimeMillis()
+                                                closeCamera()
+                                                analyzing = true
+                                                analysisJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                                    try {
+                                                        val (reading, jpeg) = withContext(Dispatchers.Default) {
+                                                            val scan = try {
+                                                                scanFramedDashboard(bitmap)
+                                                            } catch (_: RuntimeException) {
+                                                                null
+                                                            }
+                                                            scan to encodeDashboardPhoto(bitmap)
+                                                        }
+                                                        result = reading
+                                                        photoDraft = jpeg?.let { DashboardPhotoDraft(it, capturedAt) }
+                                                        issue = when {
+                                                            jpeg == null -> "No pudimos preparar la foto. Repite la toma para guardarla."
+                                                            reading == null -> "No pudimos analizar el tablero. Puedes guardar la foto y elegir un testigo."
+                                                            else -> null
+                                                        }
+                                                    } catch (cancelled: CancellationException) {
+                                                        throw cancelled
+                                                    } catch (_: Exception) {
+                                                        issue = "No se pudo analizar la imagen. Vuelve a intentar el escaneo."
+                                                    } finally {
+                                                        bitmap.recycle()
+                                                        analyzing = false
+                                                    }
+                                                }
+                                            } else {
+                                                bitmap.recycle()
+                                            }
+                                        },
+                                        onError = {
+                                            closeCamera()
+                                            issue = it
+                                        },
+                                        modifier = Modifier.matchParentSize()
+                                    )
+                                    DashboardCaptureGuide(
+                                        modifier = Modifier.matchParentSize(),
+                                        stability = if (cameraReady) sensorGuidance.stability else DashboardStability.Waiting
+                                    )
+                                    if (!cameraReady) {
+                                        Surface(
+                                            modifier = Modifier.align(Alignment.BottomCenter).padding(10.dp),
+                                            color = colors.surface,
+                                            shape = RoundedCornerShape(10.dp)
+                                        ) {
+                                            Text(
+                                                "Iniciando cámara…",
+                                                modifier = Modifier.padding(vertical = 6.dp, horizontal = 10.dp),
+                                                style = MaterialTheme.typography.bodySmall
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            val actions: @Composable () -> Unit = {
+                                if (cameraReady) DashboardCaptureHints(sensorGuidance)
+                                Text(
+                                    "Solo se analiza el área clara. Acerca la cámara a los testigos y evita los reflejos.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = colors.onSurfaceVariant
+                                )
+                                Button(
+                                    onClick = {
+                                        issue = null
+                                        result = null
+                                        awaitingFrame = true
+                                        captureSignal++
+                                    },
+                                    enabled = cameraReady && !awaitingFrame,
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                ) { Text(if (awaitingFrame) "Capturando…" else "Escanear tablero") }
+                            }
+                            if (wide) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                                    Box(Modifier.weight(1.18f)) { preview() }
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        title()
+                                        actions()
+                                    }
+                                }
+                            } else {
+                                title()
+                                preview()
+                                actions()
+                            }
                         }
                         analyzing -> {
                             Text(
@@ -505,6 +529,7 @@ private fun DashboardGuideSearch(query: String, onQueryChange: (String) -> Unit,
 @Composable
 private fun DashboardHeader(historyEnabled: Boolean, onHistory: () -> Unit) {
     val colors = MaterialTheme.colorScheme
+    val wide = isEdMotorWideWindow()
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
@@ -512,7 +537,11 @@ private fun DashboardHeader(historyEnabled: Boolean, onHistory: () -> Unit) {
         border = BorderStroke(1.dp, colors.outlineVariant)
     ) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Surface(
                     shape = MaterialTheme.shapes.small,
                     color = colors.primaryContainer,
@@ -524,20 +553,26 @@ private fun DashboardHeader(historyEnabled: Boolean, onHistory: () -> Unit) {
                 }
                 Text(
                     "Testigos EdMotor",
-                    modifier = Modifier.semantics { heading() },
+                    modifier = Modifier.weight(1f).semantics { heading() },
                     style = MaterialTheme.typography.headlineSmall
                 )
+                if (wide) DashboardHistoryButton(historyEnabled, onHistory)
             }
             Text(
                 "Usa la cámara con el vehículo detenido en un lugar seguro.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.onSurfaceVariant
             )
-            TextButton(onClick = onHistory, enabled = historyEnabled) {
-                Icon(Icons.Outlined.History, contentDescription = null, modifier = Modifier.size(18.dp))
-                Text("Historial de fotos", modifier = Modifier.padding(start = 8.dp))
-            }
+            if (!wide) DashboardHistoryButton(historyEnabled, onHistory)
         }
+    }
+}
+
+@Composable
+private fun DashboardHistoryButton(enabled: Boolean, onClick: () -> Unit) {
+    TextButton(onClick = onClick, enabled = enabled) {
+        Icon(Icons.Outlined.History, contentDescription = null, modifier = Modifier.size(18.dp))
+        Text("Historial de fotos", modifier = Modifier.padding(start = 8.dp))
     }
 }
 

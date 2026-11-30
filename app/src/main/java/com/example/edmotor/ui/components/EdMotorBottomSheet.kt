@@ -1,6 +1,7 @@
 package com.example.edmotor.ui.components
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -13,6 +14,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -61,16 +63,29 @@ internal fun EdMotorBottomSheet(
         confirmValueChange = { it != SheetValue.Hidden || canDismiss }
     )
     val colors = MaterialTheme.colorScheme
-    val maximumHeight = (LocalConfiguration.current.screenHeightDp * 0.84f).dp
+    val wideWindow = isEdMotorWideWindow()
+    val maximumHeight = (LocalConfiguration.current.screenHeightDp * if (wideWindow) 0.95f else 0.84f).dp
+    val sectionSpacing = if (wideWindow) 8.dp else 16.dp
+    val outerPadding = if (wideWindow) 16.dp else 22.dp
 
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
         modifier = modifier,
         sheetState = sheetState,
+        sheetMaxWidth = if (wideWindow) 720.dp else BottomSheetDefaults.SheetMaxWidth,
         sheetGesturesEnabled = dismissEnabled,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         containerColor = colors.surface,
         contentColor = colors.onSurface,
+        dragHandle = {
+            if (wideWindow) {
+                Box(Modifier.fillMaxWidth().padding(top = 7.dp, bottom = 5.dp), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(width = 30.dp, height = 3.dp).background(colors.outline, RoundedCornerShape(2.dp)))
+                }
+            } else {
+                BottomSheetDefaults.DragHandle()
+            }
+        },
         properties = ModalBottomSheetProperties(
             shouldDismissOnBackPress = dismissEnabled,
             shouldDismissOnClickOutside = dismissEnabled
@@ -78,12 +93,12 @@ internal fun EdMotorBottomSheet(
     ) {
         // Keep the sheet's drag anchors relative to the full window.
         Column(
-            Modifier.fillMaxWidth().heightIn(max = maximumHeight).padding(bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            Modifier.fillMaxWidth().heightIn(max = maximumHeight).padding(bottom = sectionSpacing),
+            verticalArrangement = Arrangement.spacedBy(sectionSpacing)
         ) {
             if (icon != null || title != null) {
                 Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 22.dp),
+                    Modifier.fillMaxWidth().padding(horizontal = outerPadding),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(
                         12.dp,
@@ -96,7 +111,7 @@ internal fun EdMotorBottomSheet(
                             color = colors.primaryContainer,
                             contentColor = colors.onPrimaryContainer
                         ) {
-                            Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) { icon() }
+                            Box(Modifier.size(if (wideWindow) 32.dp else 40.dp), contentAlignment = Alignment.Center) { icon() }
                         }
                     }
                     if (title != null) {
@@ -127,8 +142,8 @@ internal fun EdMotorBottomSheet(
             }
             if (dismissButton != null || confirmButton != null || errorMessage != null) {
                 Column(
-                    Modifier.fillMaxWidth().padding(horizontal = 22.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    Modifier.fillMaxWidth().padding(horizontal = outerPadding),
+                    verticalArrangement = Arrangement.spacedBy(if (wideWindow) 4.dp else 8.dp)
                 ) {
                     HorizontalDivider(color = colors.outlineVariant)
                     if (errorMessage != null) {

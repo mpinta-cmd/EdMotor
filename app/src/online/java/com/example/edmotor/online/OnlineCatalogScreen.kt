@@ -13,6 +13,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -27,6 +28,7 @@ import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -93,6 +95,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
@@ -116,6 +119,7 @@ import com.example.edmotor.model.UserRole
 import com.example.edmotor.ui.components.CategoryBadge
 import com.example.edmotor.ui.components.EdMotorBottomSheet
 import com.example.edmotor.ui.components.EdMotorStatusTone
+import com.example.edmotor.ui.components.isEdMotorWideWindow
 import com.example.edmotor.ui.components.ProductImage
 import com.example.edmotor.ui.components.ProductImageChoice
 import com.example.edmotor.ui.components.ProductImagePicker
@@ -226,6 +230,9 @@ internal fun OnlineCatalogScreen(
     }
 
     val density = LocalDensity.current
+    val configuration = LocalConfiguration.current
+    val wideWindow = isEdMotorWideWindow()
+    val shortLandscape = wideWindow && configuration.screenHeightDp < 480
     val keyboardVisible = WindowInsets.ime.getBottom(density) > 0
     val keepSearchVisible = keyboardVisible || voiceSearch.isListening
     val atCatalogStart by remember(gridState) { derivedStateOf { !gridState.canScrollBackward } }
@@ -240,16 +247,17 @@ internal fun OnlineCatalogScreen(
         (if (workshop) catalogCardPadding * 2 else customerCatalogPhotoHeight).roundToPx()
     }
     val marginPx = with(density) { 16.dp.roundToPx() }
-    val catalogScroll = remember(gridState, motion, barsTarget, bottomBarHeight, minimumRowHeightPx, marginPx) {
+    val catalogScroll = remember(gridState, motion, barsTarget, bottomBarHeight, minimumRowHeightPx, marginPx, wideWindow) {
         object : NestedScrollConnection {
             override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
                 if (source == NestedScrollSource.UserInput && !latestKeepSearchVisible) {
                     val fraction = barsTarget.floatValue
+                    val navigationHeight = if (wideWindow) 0 else bottomBarHeight.intValue
                     val canBeginHiding = consumed.y < 0f && gridState.canScrollForward &&
-                        topBarHeight.intValue > 0 && bottomBarHeight.intValue > 0 &&
+                        topBarHeight.intValue > 0 && (wideWindow || navigationHeight > 0) &&
                         gridState.layoutInfo.hasRoomToHideBars(
                             minimumRowHeightPx,
-                            topBarHeight.intValue + bottomBarHeight.intValue + marginPx
+                            topBarHeight.intValue + navigationHeight + marginPx
                         )
                     barsTarget.floatValue = motion.drag(
                         fraction = fraction,
@@ -274,10 +282,8 @@ internal fun OnlineCatalogScreen(
         previouslyHadFavorites = hasFavorites
         if (!hasFavorites && chosenCategory == FAVORITES_FILTER_KEY) chosenCategory = null
     }
-    LaunchedEffect(atCatalogStart, keepSearchVisible, products.size <= 2) {
-        if (atCatalogStart || keepSearchVisible || products.size <= 2) {
-            barsTarget.floatValue = 0f
-        }
+    LaunchedEffect(atCatalogStart, keepSearchVisible, products.size <= 2, wideWindow) {
+        if (atCatalogStart || keepSearchVisible || products.size <= 2) barsTarget.floatValue = 0f
     }
     val scrolling = gridState.isScrollInProgress
     LaunchedEffect(scrolling) {
@@ -310,54 +316,91 @@ internal fun OnlineCatalogScreen(
         onBack = ::resetCatalog
     )
 
-    Column(Modifier.fillMaxSize()) {
+    val refinements: @Composable (Modifier) -> Unit = { modifier ->
+        OnlineCatalogRefinementFilters(
+            vehicles = vehicles,
+            years = years,
+            selectedVehicle = selectedVehicle,
+            selectedYear = selectedYear,
+            availableOnly = availableOnly,
+            onSelectVehicle = { vehicle ->
+                selectedVehicleBrand = vehicle?.brand
+                selectedVehicleModel = vehicle?.model
+                if (selectedYear != null && indexedProducts.none { it.matchesVehicle(vehicle, selectedYear) }) {
+                    selectedYear = null
+                }
+            },
+            onSelectYear = { selectedYear = it },
+            onAvailableOnlyChange = { availableOnly = it },
+            modifier = modifier
+        )
+    }
+    val largeText = density.fontScale > 1.4f
+    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
         OnlineCatalogSlidingBar(
             barsProgress,
             atTop = true,
             onExpandedHeightChanged = { topBarHeight.intValue = it }
         ) {
             Column(
-                Modifier.fillMaxWidth().padding(top = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(if (workshop) 6.dp else 9.dp)
+                Modifier.widthIn(max = 1240.dp).fillMaxWidth().padding(top = if (shortLandscape) 2.dp else 8.dp),
+                verticalArrangement = Arrangement.spacedBy(if (workshop || shortLandscape) 6.dp else 9.dp)
             ) {
-                Box(Modifier.padding(horizontal = 16.dp)) {
-                    OnlineVoiceSearchField(voiceSearch)
-                }
-                OnlineCatalogCategoryFilters(categories, selectedCategory, hasFavorites, categoryRowState) {
-                    chosenCategory = it
-                }
-                if (!workshop) {
-                    OnlineCatalogRefinementFilters(
-                        vehicles = vehicles,
-                        years = years,
-                        selectedVehicle = selectedVehicle,
-                        selectedYear = selectedYear,
-                        availableOnly = availableOnly,
-                        onSelectVehicle = { vehicle ->
-                            selectedVehicleBrand = vehicle?.brand
-                            selectedVehicleModel = vehicle?.model
-                            if (selectedYear != null && indexedProducts.none { it.matchesVehicle(vehicle, selectedYear) }) {
-                                selectedYear = null
+                if (shortLandscape) {
+                    BoxWithConstraints(Modifier.fillMaxWidth()) {
+                        val filtersWidth = minOf(360.dp, maxWidth * 0.54f)
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                Modifier.weight(1f).padding(
+                                    start = 16.dp,
+                                    end = if (workshop || keyboardVisible) 16.dp else 0.dp
+                                )
+                            ) { OnlineVoiceSearchField(voiceSearch) }
+                            if (!workshop && !keyboardVisible) {
+                                refinements(Modifier.width(filtersWidth))
                             }
-                        },
-                        onSelectYear = { selectedYear = it },
-                        onAvailableOnlyChange = { availableOnly = it }
-                    )
+                        }
+                    }
+                } else {
+                    Box(Modifier.padding(horizontal = 16.dp)) { OnlineVoiceSearchField(voiceSearch) }
                 }
+                if (shortLandscape && !keyboardVisible) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        OnlineCatalogCategoryFilters(
+                            categories, selectedCategory, hasFavorites, categoryRowState, Modifier.weight(1f)
+                        ) { chosenCategory = it }
+                        OnlineCatalogResultCount(
+                            products.size,
+                            Modifier.padding(start = 12.dp, end = 16.dp).semantics { heading() }
+                        )
+                    }
+                } else if (!shortLandscape) {
+                    OnlineCatalogCategoryFilters(categories, selectedCategory, hasFavorites, categoryRowState) { chosenCategory = it }
+                }
+                if (!workshop && !shortLandscape) refinements(Modifier)
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             }
         }
         LazyVerticalGrid(
-            columns = GridCells.Adaptive(if (LocalDensity.current.fontScale > 1.4f) 230.dp else 155.dp),
+            columns = GridCells.Adaptive(
+                when {
+                    shortLandscape && largeText -> 360.dp
+                    shortLandscape -> 264.dp
+                    wideWindow && largeText -> 270.dp
+                    wideWindow -> 190.dp
+                    largeText -> 230.dp
+                    else -> 155.dp
+                }
+            ),
             state = gridState,
-            modifier = Modifier.weight(1f).fillMaxWidth().nestedScroll(catalogScroll),
+            modifier = Modifier.weight(1f).widthIn(max = 1240.dp).fillMaxWidth().nestedScroll(catalogScroll),
             contentPadding = PaddingValues(
-                start = 16.dp, end = 16.dp, top = if (workshop) 8.dp else 14.dp, bottom = 16.dp
+                start = 16.dp, end = 16.dp, top = if (workshop || shortLandscape) 8.dp else 14.dp, bottom = 16.dp
             ),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            if (!hasFilters && workshop) {
+            if (!hasFilters && workshop && !shortLandscape) {
                 item(key = "catalog-cover", span = { GridItemSpan(maxLineSpan) }) {
                     CatalogCover(isWorkshop = true) {
                         scope.launch { gridState.animateScrollToItem(1) }
@@ -369,7 +412,7 @@ internal fun OnlineCatalogScreen(
                     Button(
                         onClick = { editing = null; showingEditor = true },
                         enabled = !state.busy,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = if (shortLandscape) Modifier else Modifier.fillMaxWidth()
                     ) {
                         Icon(Icons.Outlined.Add, contentDescription = null)
                         Spacer(Modifier.width(6.dp))
@@ -383,8 +426,10 @@ internal fun OnlineCatalogScreen(
                     }
                 }
             }
-            item(key = "catalog-count", span = { GridItemSpan(maxLineSpan) }) {
-                OnlineCatalogResults(catalogTitle, products.size)
+            if (!shortLandscape) {
+                item(key = "catalog-count", span = { GridItemSpan(maxLineSpan) }) {
+                    OnlineCatalogResults(catalogTitle, products.size)
+                }
             }
             if (products.isEmpty() && (state.products.isNotEmpty() || state.syncStatus(OnlineResource.CATALOG).loaded)) {
                 item(key = "catalog-empty", span = { GridItemSpan(maxLineSpan) }) {
@@ -402,6 +447,7 @@ internal fun OnlineCatalogScreen(
                     vm = vm,
                     product = product,
                     workshop = workshop,
+                    horizontal = shortLandscape,
                     showRatingLine = showRatingLine,
                     quantity = cart[product.id] ?: 0,
                     busy = state.busy || pending,
@@ -465,11 +511,12 @@ private fun OnlineCatalogCategoryFilters(
     selection: String?,
     hasFavorites: Boolean,
     state: LazyListState,
+    modifier: Modifier = Modifier,
     onSelect: (String?) -> Unit
 ) {
     LazyRow(
         state = state,
-        modifier = Modifier.fillMaxWidth().selectableGroup(),
+        modifier = modifier.fillMaxWidth().selectableGroup(),
         contentPadding = PaddingValues(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(7.dp)
     ) {
@@ -505,13 +552,19 @@ private fun OnlineCatalogResults(title: String, count: Int) {
             style = MaterialTheme.typography.titleLarge,
             modifier = Modifier.weight(1f).semantics { heading() }
         )
-        Text(
-            if (count == 1) "1 repuesto" else "$count repuestos",
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.End
-        )
+        OnlineCatalogResultCount(count)
     }
+}
+
+@Composable
+private fun OnlineCatalogResultCount(count: Int, modifier: Modifier = Modifier) {
+    Text(
+        if (count == 1) "1 repuesto" else "$count repuestos",
+        modifier = modifier,
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = TextAlign.End
+    )
 }
 
 @Composable
@@ -572,6 +625,7 @@ private fun OnlineProductCard(
     vm: OnlineViewModel,
     product: OnlineProduct,
     workshop: Boolean,
+    horizontal: Boolean,
     showRatingLine: Boolean,
     quantity: Int,
     busy: Boolean,
@@ -591,14 +645,12 @@ private fun OnlineProductCard(
         color = colors.surface,
         border = BorderStroke(1.dp, colors.outlineVariant)
     ) {
-        Column {
-            Box(Modifier.padding(start = 6.dp, end = 6.dp, top = 6.dp)) {
+        val photo: @Composable (Modifier) -> Unit = { modifier ->
+            Box(Modifier.padding(start = 6.dp, end = if (horizontal) 0.dp else 6.dp, top = 6.dp)) {
                 OnlineProductPhoto(
                     vm,
                     product.displayPhotoUrl,
-                    Modifier.fillMaxWidth().then(
-                        if (workshop) Modifier.aspectRatio(4f / 3f) else Modifier.height(customerCatalogPhotoHeight)
-                    ),
+                    modifier,
                     referenceDrawable = referenceCatalogImage(product.id)
                 )
                 if (!isReference) {
@@ -615,14 +667,16 @@ private fun OnlineProductCard(
                     }
                 }
             }
+        }
+        val details: @Composable (Modifier) -> Unit = { modifier ->
             Column(
-                Modifier.padding(start = catalogCardPadding, end = catalogCardPadding, top = 8.dp, bottom = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(5.dp)
+                modifier.padding(start = catalogCardPadding, end = catalogCardPadding, top = 8.dp, bottom = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(if (horizontal) 3.dp else 5.dp)
             ) {
                 Text(
                     product.name,
                     style = MaterialTheme.typography.titleSmall,
-                    minLines = 2,
+                    minLines = if (horizontal) 1 else 2,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -667,6 +721,21 @@ private fun OnlineProductCard(
                         OnlineCatalogCartControls(product, quantity, enabled = !busy, onAdd = onAdd, onRemove = onRemove)
                     }
                 }
+            }
+        }
+        if (horizontal) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                photo(Modifier.size(width = 86.dp, height = 96.dp))
+                details(Modifier.weight(1f))
+            }
+        } else {
+            Column {
+                photo(
+                    Modifier.fillMaxWidth().then(
+                        if (workshop) Modifier.aspectRatio(4f / 3f) else Modifier.height(customerCatalogPhotoHeight)
+                    )
+                )
+                details(Modifier)
             }
         }
     }

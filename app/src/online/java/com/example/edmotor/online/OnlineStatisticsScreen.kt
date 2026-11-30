@@ -5,6 +5,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -46,6 +48,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -59,6 +62,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -117,89 +121,113 @@ internal fun OnlineStatisticsScreen(
         }.orEmpty()
     }
 
-    Column(Modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Surface(color = colors.primaryContainer, contentColor = colors.onPrimaryContainer, shape = MaterialTheme.shapes.medium) {
-                Icon(Icons.Outlined.BarChart, contentDescription = null, modifier = Modifier.padding(10.dp).size(26.dp))
+    BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        val wide = maxWidth / LocalDensity.current.fontScale.coerceAtLeast(1f) >= 576.dp
+        Column(Modifier.widthIn(max = 1040.dp).fillMaxSize()) {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth().padding(start = 16.dp, top = 16.dp, end = 16.dp),
+                maxItemsInEachRow = if (wide) 2 else 1,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                itemVerticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Surface(color = colors.primaryContainer, contentColor = colors.onPrimaryContainer, shape = MaterialTheme.shapes.medium) {
+                        Icon(Icons.Outlined.BarChart, contentDescription = null, modifier = Modifier.padding(10.dp).size(26.dp))
+                    }
+                    Text(
+                        "Estadísticas",
+                        modifier = Modifier.semantics { heading() },
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                StatisticsTabs(tab, onSelect = { tab = it }, modifier = if (wide) Modifier.weight(1f) else Modifier)
             }
-            Text(
-                "Estadísticas",
-                modifier = Modifier.semantics { heading() },
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold
-            )
-        }
-        StatisticsTabs(tab, onSelect = { tab = it }, modifier = Modifier.padding(horizontal = 16.dp))
-        if (state.loading && data != null) {
-            LinearProgressIndicator(
-                modifier = Modifier.fillMaxWidth().padding(start = 16.dp, top = 10.dp, end = 16.dp)
-                    .semantics { contentDescription = "Actualizando estadísticas" }
-            )
-        }
-        LazyColumn(
-            modifier = Modifier.weight(1f),
-            state = if (tab == StatisticsTab.SALES) salesListState else inventoryListState,
-            contentPadding = PaddingValues(start = 16.dp, top = 14.dp, end = 16.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            if (tab == StatisticsTab.SALES) {
-                item("sales-period") { SalesPeriod(state.days, onDaysChange) }
+            if (state.loading && data != null) {
+                LinearProgressIndicator(
+                    modifier = Modifier.fillMaxWidth().padding(start = 16.dp, top = 10.dp, end = 16.dp)
+                        .semantics { contentDescription = "Actualizando estadísticas" }
+                )
             }
-            if (state.error != null) {
-                item("statistics-error") { StatisticsError(state.error, onRetry) }
-            }
-            if (data == null) {
-                if (state.error == null) {
-                    item("statistics-loading") {
-                        Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator(Modifier.semantics { contentDescription = "Cargando estadísticas" })
+            LazyColumn(
+                modifier = Modifier.weight(1f),
+                state = if (tab == StatisticsTab.SALES) salesListState else inventoryListState,
+                contentPadding = PaddingValues(start = 16.dp, top = 14.dp, end = 16.dp, bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                if (tab == StatisticsTab.SALES) {
+                    item("sales-period") { SalesPeriod(state.days, onDaysChange) }
+                }
+                if (state.error != null) {
+                    item("statistics-error") { StatisticsError(state.error, onRetry) }
+                }
+                if (data == null) {
+                    if (state.error == null) {
+                        item("statistics-loading") {
+                            Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                                CircularProgressIndicator(Modifier.semantics { contentDescription = "Cargando estadísticas" })
+                            }
+                        }
+                    }
+                } else if (tab == StatisticsTab.SALES) {
+                    item("sales-overview") {
+                        StatisticsOverview(wide, first = { SalesSummary(data.sales) }) {
+                            key(state.days) { SalesChart(data.sales.series, state.days) }
+                        }
+                    }
+                    item("top-title") { StatisticsHeading("Repuestos más vendidos") }
+                    if (data.sales.topProducts.isEmpty()) {
+                        item("top-empty") { StatisticsEmpty("Aún no hay repuestos vendidos en este período.") }
+                    } else {
+                        items(data.sales.topProducts, key = { "top-${it.productId}" }) { product ->
+                            SoldProductRow(
+                                product,
+                                onOpen = { onOpenProduct(product.productId) }.takeIf {
+                                    data.inventory.items.any { entry -> entry.id == product.productId }
+                                }
+                            )
+                        }
+                    }
+                } else {
+                    item("inventory-overview") {
+                        StatisticsOverview(wide, first = { InventorySummary(data.inventory) }) {
+                            InventorySearch(
+                                search = inventorySearch,
+                                onSearch = { inventorySearch = it },
+                                selected = inventoryFilter,
+                                onSelect = { inventoryFilter = it }
+                            )
+                        }
+                    }
+                    if (inventoryRows.isEmpty()) {
+                        item("inventory-empty") {
+                            StatisticsEmpty(
+                                if (data.inventory.items.isEmpty()) "Aún no hay repuestos en el inventario."
+                                else "No hay repuestos que coincidan con la búsqueda y el filtro."
+                            )
+                        }
+                    } else {
+                        items(inventoryRows, key = { "inventory-${it.id}" }) { item ->
+                            InventoryProductRow(item, data.inventory.lowStockLimit) { onOpenProduct(item.id) }
                         }
                     }
                 }
-            } else if (tab == StatisticsTab.SALES) {
-                item("sales-summary") { SalesSummary(data.sales) }
-                item("sales-chart-${state.days}") { SalesChart(data.sales.series, state.days) }
-                item("top-title") { StatisticsHeading("Repuestos más vendidos") }
-                if (data.sales.topProducts.isEmpty()) {
-                    item("top-empty") { StatisticsEmpty("Aún no hay repuestos vendidos en este período.") }
-                } else {
-                    items(data.sales.topProducts, key = { "top-${it.productId}" }) { product ->
-                        SoldProductRow(
-                            product,
-                            onOpen = { onOpenProduct(product.productId) }.takeIf {
-                                data.inventory.items.any { entry -> entry.id == product.productId }
-                            }
-                        )
-                    }
-                }
-            } else {
-                item("inventory-summary") { InventorySummary(data.inventory) }
-                item("inventory-search") {
-                    InventorySearch(
-                        search = inventorySearch,
-                        onSearch = { inventorySearch = it },
-                        selected = inventoryFilter,
-                        onSelect = { inventoryFilter = it }
-                    )
-                }
-                if (inventoryRows.isEmpty()) {
-                    item("inventory-empty") {
-                        StatisticsEmpty(
-                            if (data.inventory.items.isEmpty()) "Aún no hay repuestos en el inventario."
-                            else "No hay repuestos que coincidan con la búsqueda y el filtro."
-                        )
-                    }
-                } else {
-                    items(inventoryRows, key = { "inventory-${it.id}" }) { item ->
-                        InventoryProductRow(item, data.inventory.lowStockLimit) { onOpenProduct(item.id) }
-                    }
-                }
             }
         }
+    }
+}
+
+@Composable
+private fun StatisticsOverview(wide: Boolean, first: @Composable () -> Unit, second: @Composable () -> Unit) {
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        maxItemsInEachRow = if (wide) 2 else 1,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Box(if (wide) Modifier.weight(1f) else Modifier.fillMaxWidth()) { first() }
+        Box(if (wide) Modifier.weight(1.1f) else Modifier.fillMaxWidth()) { second() }
     }
 }
 
