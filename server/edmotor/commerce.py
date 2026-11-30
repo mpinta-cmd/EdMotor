@@ -5,7 +5,7 @@ from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Response, status
-from PIL import Image, ImageOps, UnidentifiedImageError
+from PIL import Image, UnidentifiedImageError
 from psycopg import Connection
 from psycopg.errors import UniqueViolation
 from pydantic import BaseModel, ConfigDict, Field, StrictInt
@@ -17,6 +17,7 @@ from starlette.formparsers import MultiPartException, MultiPartParser
 
 from .auth import Bearer, CLIENT, WORKSHOP, require_owner, require_user
 from .db import get_db
+from .images import reencode_photo
 from .notifications import notify_workshop, publish_notification
 
 router = APIRouter(tags=["inventario y pedidos"])
@@ -350,14 +351,7 @@ def normalized_image(data: bytes) -> bytes:
                 raise HTTPException(413, "La foto supera los 20 megapíxeles.")
             if getattr(image, "is_animated", False):
                 raise HTTPException(415, "Elige una foto sin animación.")
-            normalized = ImageOps.exif_transpose(image)
-            try:
-                normalized.thumbnail((MAX_IMAGE_SIDE, MAX_IMAGE_SIDE), Image.Resampling.LANCZOS)
-                with BytesIO() as output:
-                    normalized.save(output, format="WEBP", quality=90)
-                    return output.getvalue()
-            finally:
-                normalized.close()
+            return reencode_photo(image, max_side=MAX_IMAGE_SIDE, file_format="WEBP", quality=90)
     except Image.DecompressionBombError as error:
         raise HTTPException(413, "La foto supera los 20 megapíxeles.") from error
     except (UnidentifiedImageError, OSError, ValueError, SyntaxError) as error:

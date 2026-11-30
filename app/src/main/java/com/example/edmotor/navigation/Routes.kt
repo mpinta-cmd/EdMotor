@@ -12,6 +12,7 @@ object Routes {
     // Conserva la ruta guardada para reabrir Testigos después de actualizar la app.
     const val DASHBOARD = "Servicios"
     const val PROFILE = "Mi Garaje"
+    const val ACCOUNT_PROFILE = "miPerfil"
     const val APPOINTMENTS = "Citas"
 
     // ==========================================

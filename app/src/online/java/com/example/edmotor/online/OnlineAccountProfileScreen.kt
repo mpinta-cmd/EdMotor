@@ -1,0 +1,485 @@
+package com.example.edmotor.online
+
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Logout
+import androidx.compose.material.icons.outlined.AccountCircle
+import androidx.compose.material.icons.outlined.CalendarToday
+import androidx.compose.material.icons.outlined.DirectionsCar
+import androidx.compose.material.icons.outlined.Fingerprint
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.Phone
+import androidx.compose.material.icons.outlined.PhotoCamera
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.ShoppingBag
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DisplayMode
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SelectableDates
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.edmotor.model.UserRole
+import com.example.edmotor.ui.components.EdMotorBottomSheet
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
+
+private val ProfilePhone = Regex("3[0-9]{9}|\\+[1-9][0-9]{6,14}")
+
+@Composable
+internal fun OnlineAccountProfileScreen(
+    user: OnlineUser?,
+    profile: OnlineAccountProfileState,
+    birthdayGreeting: Boolean,
+    birthdayNotificationsEnabled: Boolean,
+    onSignIn: () -> Unit,
+    onRegister: () -> Unit,
+    onSaveDetails: (String?, String?) -> Unit,
+    onChoosePhoto: () -> Unit,
+    onRemovePhoto: () -> Unit,
+    onNotifications: () -> Unit,
+    onInventoryProtection: (() -> Unit)?,
+    onSignOut: (() -> Unit)?,
+    onRetry: () -> Unit,
+    onGarage: (() -> Unit)? = null,
+    onOrders: (() -> Unit)? = null,
+    onRefresh: (() -> Unit)? = null
+) {
+    Box(Modifier.fillMaxSize().imePadding(), contentAlignment = Alignment.TopCenter) {
+        Column(
+            Modifier.widthIn(max = 560.dp).fillMaxSize().verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            if (user == null) {
+                GuestProfileCard(onSignIn = onSignIn, onRegister = onRegister)
+                return@Column
+            }
+
+            AccountProfileHero(user, profile, birthdayGreeting, onChoosePhoto, onRemovePhoto)
+
+            if (profile.loading || profile.saving) {
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+            }
+
+            profile.error?.let { error ->
+                Surface(
+                    shape = MaterialTheme.shapes.medium,
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    contentColor = MaterialTheme.colorScheme.onErrorContainer
+                ) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                        Text(error, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                        if (profile.data == null || (profile.data.avatarVersion != null && profile.avatar == null)) {
+                            TextButton(onClick = onRetry, enabled = !profile.loading) { Text("Reintentar") }
+                        }
+                    }
+                }
+            }
+
+            profile.data?.let { details ->
+                AccountProfileDetails(
+                    user.id,
+                    details,
+                    profile.saving || profile.loading,
+                    profile.error,
+                    onSaveDetails,
+                    onEnableBirthday = onNotifications.takeIf {
+                        details.birthDate != null && !birthdayNotificationsEnabled
+                    }
+                )
+            }
+
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+                Column(Modifier.padding(vertical = 4.dp)) {
+                    onGarage?.let { ProfileAction("Mi Garaje", Icons.Outlined.DirectionsCar, it) }
+                    onOrders?.let { ProfileAction("Mis pedidos", Icons.Outlined.ShoppingBag, it) }
+                    ProfileAction("Notificaciones", Icons.Outlined.Notifications, onNotifications)
+                    onInventoryProtection?.let {
+                        ProfileAction("Huella para Inventario", Icons.Outlined.Fingerprint, it)
+                    }
+                    onRefresh?.let { ProfileAction("Actualizar datos", Icons.Outlined.Refresh, it) }
+                    onSignOut?.let {
+                        ProfileAction("Cerrar sesión", Icons.AutoMirrored.Outlined.Logout, it, destructive = true)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GuestProfileCard(onSignIn: () -> Unit, onRegister: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Card(colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow)) {
+        Column(
+            Modifier.fillMaxWidth().padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Surface(shape = CircleShape, color = colors.primaryContainer, contentColor = colors.onPrimaryContainer) {
+                Box(Modifier.size(72.dp), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Outlined.AccountCircle, contentDescription = null, modifier = Modifier.size(40.dp))
+                }
+            }
+            Text("Tu cuenta en EdMotor", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+            Text(
+                "Guarda tus vehículos, consulta tus compras y gestiona tus citas desde tu perfil.",
+                color = colors.onSurfaceVariant,
+                textAlign = TextAlign.Center
+            )
+            Button(onClick = onSignIn, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                Text("Iniciar sesión")
+            }
+            OutlinedButton(onClick = onRegister, modifier = Modifier.fillMaxWidth()) { Text("Crear perfil") }
+        }
+    }
+}
+
+@Composable
+private fun AccountProfileHero(
+    user: OnlineUser,
+    profile: OnlineAccountProfileState,
+    birthdayGreeting: Boolean,
+    onChoosePhoto: () -> Unit,
+    onRemovePhoto: () -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    Card(colors = CardDefaults.cardColors(contentColor = colors.onSurface)) {
+        Column(
+            Modifier.fillMaxWidth()
+                .background(Brush.verticalGradient(listOf(colors.primaryContainer, colors.surfaceContainer)))
+                .padding(horizontal = 18.dp, vertical = 20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            OnlineProfileAvatar(user.displayName, profile.avatar, Modifier.size(96.dp), birthday = birthdayGreeting)
+            Text(
+                user.displayName,
+                Modifier.semantics { heading() },
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center
+            )
+            Text(
+                if (user.role == UserRole.WORKSHOP.name) "Dueño del taller" else "Cliente",
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.onSurfaceVariant
+            )
+            if (birthdayGreeting) {
+                Surface(
+                    shape = MaterialTheme.shapes.medium,
+                    color = colors.secondaryContainer,
+                    contentColor = colors.onSecondaryContainer
+                ) {
+                    Text(
+                        "¡Feliz cumpleaños! Que este nuevo año te lleve a destinos increíbles. De parte de todo el equipo de EdMotor.",
+                        Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        style = MaterialTheme.typography.bodyMedium,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
+            OutlinedButton(onClick = onChoosePhoto, enabled = profile.data != null && !profile.saving) {
+                Icon(Icons.Outlined.PhotoCamera, contentDescription = null, modifier = Modifier.size(18.dp))
+                Text(
+                    if (profile.data?.avatarVersion == null) "Elegir foto de perfil" else "Cambiar foto de perfil",
+                    Modifier.padding(start = 8.dp)
+                )
+            }
+            if (profile.data?.avatarVersion != null) {
+                TextButton(onClick = onRemovePhoto, enabled = !profile.saving) { Text("Quitar foto") }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun OnlineProfileAvatar(
+    displayName: String,
+    avatar: ByteArray?,
+    modifier: Modifier = Modifier,
+    birthday: Boolean = false
+) {
+    val initials = remember(displayName) {
+        displayName.trim().split(Regex("\\s+")).filter(String::isNotEmpty).take(2)
+            .joinToString("") { String(Character.toChars(it.codePointAt(0))) }
+            .uppercase(Locale.forLanguageTag("es-CO")).takeIf(String::isNotEmpty) ?: "?"
+    }
+    val photo = remember(avatar) {
+        avatar?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }
+    }
+    val colors = MaterialTheme.colorScheme
+    BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
+        val avatarWidth = maxWidth.value
+        Box(
+            Modifier.fillMaxSize().clip(CircleShape)
+                .background(Brush.linearGradient(listOf(colors.primaryContainer, colors.secondaryContainer))),
+            contentAlignment = Alignment.Center
+        ) {
+            if (photo == null) {
+                Text(
+                    initials,
+                    color = colors.onPrimaryContainer,
+                    fontSize = (avatarWidth * 0.34f).coerceIn(11f, 38f).sp,
+                    lineHeight = (avatarWidth * 0.43f).coerceIn(14f, 46f).sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1
+                )
+            } else {
+                Image(photo, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            }
+        }
+        if (birthday) {
+            val hatSize = maxWidth * 0.52f
+            BirthdayHat(Modifier.align(Alignment.TopEnd).offset(x = hatSize * 0.12f, y = -hatSize * 0.24f).size(hatSize))
+        }
+    }
+}
+
+@Composable
+private fun BirthdayHat(modifier: Modifier) {
+    Canvas(modifier.rotate(17f)) {
+        val hat = Path().apply {
+            moveTo(size.width * 0.50f, size.height * 0.17f)
+            lineTo(size.width * 0.92f, size.height * 0.90f)
+            quadraticTo(size.width * 0.50f, size.height, size.width * 0.08f, size.height * 0.90f)
+            close()
+        }
+        val gold = Color(0xFFFFC95B)
+        drawPath(hat, Brush.verticalGradient(listOf(gold, Color(0xFFE35D22))))
+        drawCircle(Color(0xFFFFF4D0), size.width * 0.08f, Offset(size.width * 0.51f, size.height * 0.52f))
+        drawCircle(Color(0xFFFFF4D0), size.width * 0.065f, Offset(size.width * 0.39f, size.height * 0.79f))
+        drawCircle(Color(0xFFFFF4D0), size.width * 0.065f, Offset(size.width * 0.66f, size.height * 0.78f))
+        drawCircle(gold, size.width * 0.13f, Offset(size.width * 0.50f, size.height * 0.14f))
+    }
+}
+
+@Composable
+private fun AccountProfileDetails(
+    userId: Long,
+    details: OnlineAccountProfile,
+    saving: Boolean,
+    error: String?,
+    onSaveDetails: (String?, String?) -> Unit,
+    onEnableBirthday: (() -> Unit)?
+) {
+    var phone by rememberSaveable(userId, details.phone) { mutableStateOf(details.phone.orEmpty()) }
+    var birthday by rememberSaveable(userId, details.birthDate) { mutableStateOf(details.birthDate) }
+    var datePickerOpen by rememberSaveable(userId) { mutableStateOf(false) }
+    var saveRequested by rememberSaveable(userId) { mutableStateOf(false) }
+    val phoneValue = phone.filterNot { it.isWhitespace() || it in "-()" }.takeIf(String::isNotEmpty)
+    val phoneValid = phone.isBlank() || phoneValue?.matches(ProfilePhone) == true
+    val changed = phoneValue != details.phone || birthday != details.birthDate
+    val displayedDate = remember(birthday) { birthday?.let(::parseBirthDate)?.let(::formatBirthDate) }
+    val colors = MaterialTheme.colorScheme
+    val focusManager = LocalFocusManager.current
+
+    Card(colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow)) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Datos personales", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
+            OutlinedTextField(
+                value = phone,
+                onValueChange = {
+                    if (it.length <= 30) {
+                        phone = it
+                        saveRequested = false
+                    }
+                },
+                label = { Text("Número de celular") },
+                leadingIcon = { Icon(Icons.Outlined.Phone, contentDescription = null) },
+                isError = !phoneValid,
+                supportingText = if (phoneValid) null else ({ Text("Usa 10 dígitos o un número internacional con +.") }),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                singleLine = true,
+                enabled = !saving,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Text("Fecha de nacimiento", style = MaterialTheme.typography.labelLarge)
+            OutlinedButton(
+                onClick = {
+                    focusManager.clearFocus()
+                    datePickerOpen = true
+                },
+                enabled = !saving,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(Icons.Outlined.CalendarToday, contentDescription = null, modifier = Modifier.size(18.dp))
+                Text(displayedDate ?: "Elegir fecha", Modifier.padding(start = 8.dp))
+            }
+            if (birthday != null) {
+                TextButton(
+                    onClick = {
+                        birthday = null
+                        saveRequested = false
+                    },
+                    enabled = !saving
+                ) { Text("Quitar fecha") }
+            } else {
+                Text(
+                    "Añádela para recibir un saludo en tu cumpleaños.",
+                    color = colors.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+            Button(
+                onClick = {
+                    focusManager.clearFocus()
+                    saveRequested = true
+                    onSaveDetails(phoneValue, birthday)
+                },
+                enabled = changed && phoneValid && !saving,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(if (saving && changed) "Guardando…" else "Guardar cambios")
+            }
+            if (saveRequested && !changed && !saving && error == null) {
+                Text(
+                    "Cambios guardados",
+                    Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.primary
+                )
+            }
+            if (onEnableBirthday != null) {
+                TextButton(onClick = onEnableBirthday) { Text("Activar aviso de cumpleaños") }
+            }
+        }
+    }
+
+    if (datePickerOpen) {
+        AccountBirthDatePicker(birthday, onDismiss = { datePickerOpen = false }) {
+            if (birthday != it) saveRequested = false
+            birthday = it
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AccountBirthDatePicker(date: String?, onDismiss: () -> Unit, onSelect: (String) -> Unit) {
+    val localToday = remember { Calendar.getInstance(TimeZone.getTimeZone("America/Bogota")) }
+    val currentYear = localToday.get(Calendar.YEAR)
+    val earliestYear = minOf(1900, date?.take(4)?.toIntOrNull() ?: 1900)
+    val maxDate = remember {
+        Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+            clear()
+            set(currentYear, localToday.get(Calendar.MONTH), localToday.get(Calendar.DAY_OF_MONTH))
+        }.timeInMillis
+    }
+    val picker = rememberDatePickerState(
+        initialSelectedDateMillis = date?.let(::parseBirthDate)?.time,
+        initialDisplayedMonthMillis = date?.let(::parseBirthDate)?.time ?: maxDate,
+        yearRange = earliestYear..currentYear,
+        initialDisplayMode = DisplayMode.Input,
+        selectableDates = remember(maxDate) {
+            object : SelectableDates {
+                override fun isSelectableDate(utcTimeMillis: Long): Boolean = utcTimeMillis <= maxDate
+            }
+        }
+    )
+    EdMotorBottomSheet(
+        title = { Text("Fecha de nacimiento") },
+        onDismissRequest = onDismiss,
+        bodyHorizontalPadding = 0.dp,
+        text = { DatePicker(state = picker, title = null, headline = null) },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    picker.selectedDateMillis?.let { onSelect(birthDateIsoFormatter().format(Date(it))) }
+                    onDismiss()
+                },
+                enabled = picker.selectedDateMillis != null
+            ) { Text("Elegir fecha") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Volver") } }
+    )
+}
+
+private fun parseBirthDate(value: String): Date? = runCatching { birthDateIsoFormatter().parse(value) }.getOrNull()
+
+private fun birthDateIsoFormatter() = SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).apply {
+    timeZone = TimeZone.getTimeZone("UTC")
+    isLenient = false
+}
+
+private fun formatBirthDate(date: Date): String =
+    SimpleDateFormat("d 'de' MMMM 'de' yyyy", Locale.forLanguageTag("es-CO")).apply {
+        timeZone = TimeZone.getTimeZone("UTC")
+    }.format(date)
+
+@Composable
+private fun ProfileAction(label: String, icon: ImageVector, onClick: () -> Unit, destructive: Boolean = false) {
+    val colors = MaterialTheme.colorScheme
+    Surface(onClick = onClick) {
+        ListItem(
+            headlineContent = { Text(label) },
+            leadingContent = { Icon(icon, contentDescription = null) },
+            colors = ListItemDefaults.colors(
+                containerColor = colors.surfaceContainerLow,
+                headlineColor = if (destructive) colors.error else colors.onSurface,
+                leadingIconColor = if (destructive) colors.error else colors.primary
+            )
+        )
+    }
+}

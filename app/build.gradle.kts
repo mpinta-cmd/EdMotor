@@ -64,8 +64,8 @@ android {
         create("online") {
             dimension = "access"
             applicationIdSuffix = ".online"
-            versionCode = 20
-            versionName = "1.0.19"
+            versionCode = 21
+            versionName = "1.0.20"
             manifestPlaceholders["edMotorAllowBackup"] = "false"
             buildConfigField("boolean", "EDMOTOR_PRIVATE_MODE", "false")
             buildConfigField("String", "EDMOTOR_ONLINE_URL", JsonOutput.toJson(onlineUrl.get()))

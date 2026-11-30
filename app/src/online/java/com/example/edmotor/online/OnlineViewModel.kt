@@ -46,6 +46,9 @@ class OnlineViewModel(private val app: Application) : AndroidViewModel(app) {
     private var statisticsJob: Job? = null
     private val _statisticsState = MutableStateFlow(OnlineStatisticsState())
     internal val statisticsState = _statisticsState.asStateFlow()
+    private var accountProfileJob: Job? = null
+    private val _accountProfile = MutableStateFlow(OnlineAccountProfileState())
+    internal val accountProfile = _accountProfile.asStateFlow()
     private val imageMemory = object : LruCache<String, ByteArray>(16 * 1024 * 1024) {
         override fun sizeOf(key: String, value: ByteArray): Int = value.size
     }
@@ -194,6 +197,73 @@ class OnlineViewModel(private val app: Application) : AndroidViewModel(app) {
     internal fun matchesNotificationLink(link: OnlineBusinessNotificationLink): Boolean =
         api?.project == link.project && liveSession?.user?.id == link.userId
 
+    internal fun matchesBirthdayLink(link: OnlineBirthdayLink): Boolean =
+        api?.project == link.project && liveSession?.user?.id.let { it == null || it == link.userId }
+
+    internal fun refreshAccountProfile() = runAccountProfileRequest(saving = false) { service, auth ->
+        service.accountProfile(auth)
+    }
+
+    internal fun saveAccountProfile(phone: String?, birthDate: String?) =
+        runAccountProfileRequest(saving = true) { service, auth ->
+            service.updateAccountProfile(auth, OnlineAccountProfileDetails(phone, birthDate))
+        }
+
+    internal fun uploadAccountAvatar(uri: Uri) = runAccountProfileRequest(saving = true) { service, auth ->
+        val bytes = withContext(Dispatchers.IO) { readAccountAvatar(app.contentResolver, uri) }
+        service.updateAccountAvatar(auth, bytes.toRequestBody("image/jpeg".toMediaType()))
+    }
+
+    internal fun removeAccountAvatar() = runAccountProfileRequest(saving = true) { service, auth ->
+        service.removeAccountAvatar(auth)
+    }
+
+    internal fun updateBirthdaySchedule() {
+        val session = liveSession ?: return
+        val project = api?.project ?: return
+        val data = _accountProfile.value.data ?: return
+        OnlineBirthdayNotifications.update(app, project, session.user, data.birthDate)
+    }
+
+    private fun runAccountProfileRequest(
+        saving: Boolean,
+        request: suspend (OnlineService, String) -> OnlineAccountProfile
+    ) {
+        val service = api?.service ?: return
+        val session = liveSession ?: return
+        if (accountProfileJob?.isActive == true) return
+        val previous = _accountProfile.value
+        _accountProfile.value = previous.copy(loading = !saving, saving = saving, error = null)
+        accountProfileJob = viewModelScope.launch {
+            try {
+                val data = request(service, session.auth)
+                if (liveSession !== session) return@launch
+                val keptAvatar = previous.avatar.takeIf { previous.data?.avatarVersion == data.avatarVersion }
+                _accountProfile.update { it.copy(data = data, avatar = keptAvatar) }
+                updateBirthdaySchedule()
+                val avatar = keptAvatar ?: data.avatarVersion?.let {
+                    val response = service.accountAvatar(session.auth)
+                    withContext(Dispatchers.IO) {
+                        response.use { it.byteStream().readWithin(MAX_ACCOUNT_AVATAR_BYTES) }
+                    }
+                }
+                if (liveSession === session) _accountProfile.value = OnlineAccountProfileState(data, avatar)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                if (liveSession === session) {
+                    if (unauthorized(error)) {
+                        _accountProfile.value = OnlineAccountProfileState()
+                        requestExpiration(session)
+                    } else {
+                        _accountProfile.update { it.copy(loading = false, saving = false, error = onlineError(error)) }
+                    }
+                }
+                closeErrorResponse(error)
+            }
+        }
+    }
+
     private suspend fun refreshReads(only: Set<OnlineResource>? = null) {
         if (_state.value.busy || !requests.tryLock()) return
         try {
@@ -217,7 +287,10 @@ class OnlineViewModel(private val app: Application) : AndroidViewModel(app) {
             if (token == null) {
                 restoreAllowed = false
                 GpsMileageTracker.stop(app)
-                api?.project?.let { OnlineBusinessNotifications.deactivate(app, it) }
+                api?.project?.let {
+                    OnlineBusinessNotifications.deactivate(app, it)
+                    OnlineBirthdayNotifications.cancel(app, it)
+                }
                 _state.update { it.copy(sessionResolution = OnlineSessionResolution.RESOLVED) }
                 return null
             }
@@ -267,6 +340,7 @@ class OnlineViewModel(private val app: Application) : AndroidViewModel(app) {
                 favoriteProductIds = favorites
             )
         }
+        refreshAccountProfile()
     }
 
     private suspend fun loadCatalogCache() {
@@ -841,12 +915,13 @@ class OnlineViewModel(private val app: Application) : AndroidViewModel(app) {
     private fun resetSession() {
         notificationJob?.cancel()
         statisticsJob?.cancel()
+        accountProfileJob?.cancel()
+        _accountProfile.value = OnlineAccountProfileState()
         _statisticsState.value = OnlineStatisticsState()
         api?.project?.let { OnlineBusinessNotifications.deactivate(app, it) }
         GpsMileageTracker.stop(app)
-        liveSession?.let { session ->
-            MileageReminderNotifier.cancelProfile(app, onlineProfileScope(session.user.id))
-        }
+        liveSession?.let { MileageReminderNotifier.cancelProfile(app, onlineProfileScope(it.user.id)) }
+        api?.project?.let { OnlineBirthdayNotifications.cancel(app, it) }
         liveSession = null
         imageMemory.evictAll()
         val guestCart = cartStore?.read().orEmpty()

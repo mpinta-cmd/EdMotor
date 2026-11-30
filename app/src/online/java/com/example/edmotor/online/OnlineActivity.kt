@@ -4,8 +4,11 @@ import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -17,19 +20,16 @@ import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.AccountCircle
-import androidx.compose.material.icons.outlined.Fingerprint
-import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.ShoppingCart
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -52,11 +52,15 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
@@ -78,6 +82,7 @@ class OnlineActivity : ComponentActivity() {
     private var garageRequest by mutableIntStateOf(0)
     private var confirmMileageVehicle by mutableStateOf<String?>(null)
     private var businessRequest by mutableStateOf<OnlineBusinessNotificationLink?>(null)
+    private var birthdayRequest by mutableStateOf<OnlineBirthdayLink?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -86,9 +91,10 @@ class OnlineActivity : ComponentActivity() {
         setContent {
             EdMotorTheme {
                 OnlineEdMotor(
-                    garageRequest, confirmMileageVehicle, businessRequest,
+                    garageRequest, confirmMileageVehicle, businessRequest, birthdayRequest,
                     onMileageRequestHandled = { confirmMileageVehicle = null },
-                    onBusinessRequestHandled = { businessRequest = null }
+                    onBusinessRequestHandled = { businessRequest = null },
+                    onBirthdayRequestHandled = { birthdayRequest = null }
                 )
             }
         }
@@ -100,6 +106,10 @@ class OnlineActivity : ComponentActivity() {
     }
 
     private fun handleNotificationRequest(intent: Intent) {
+        OnlineBirthdayNotifications.link(intent)?.let {
+            if (OnlineBirthdayNotifications.isScheduledLink(this, it)) birthdayRequest = it
+            intent.action = null
+        }
         OnlineBusinessNotifications.intentLink(intent)?.let {
             businessRequest = it
             intent.action = null
@@ -116,10 +126,12 @@ class OnlineActivity : ComponentActivity() {
 @Composable
 private fun OnlineEdMotor(
     garageRequest: Int, confirmMileageVehicle: String?, businessRequest: OnlineBusinessNotificationLink?,
-    onMileageRequestHandled: () -> Unit, onBusinessRequestHandled: () -> Unit, vm: OnlineViewModel = viewModel()
+    birthdayRequest: OnlineBirthdayLink?, onMileageRequestHandled: () -> Unit,
+    onBusinessRequestHandled: () -> Unit, onBirthdayRequestHandled: () -> Unit, vm: OnlineViewModel = viewModel()
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.updateBirthdaySchedule() }
     LaunchedEffect(lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (isActive) {
@@ -129,11 +141,15 @@ private fun OnlineEdMotor(
         }
     }
     SynchronizeOnlineMileage(vm, state)
-    OnlineWorkspace(vm, state, garageRequest, confirmMileageVehicle, businessRequest, onMileageRequestHandled, onBusinessRequestHandled)
+    OnlineWorkspace(
+        vm, state, garageRequest, confirmMileageVehicle, businessRequest, birthdayRequest,
+        onMileageRequestHandled, onBusinessRequestHandled, onBirthdayRequestHandled
+    )
 }
 
 private enum class AccessEntry(val reason: String? = null) {
     PROFILE,
+    PROFILE_REGISTER,
     CART("Crea tu perfil de cliente o inicia sesión para finalizar tu compra. Tu carrito se conserva."),
     APPOINTMENTS("Crea tu perfil de cliente o inicia sesión para solicitar una cita y consultar su estado."),
     GARAGE("Crea tu perfil de cliente para guardar tus vehículos y consultar su historial.")
@@ -144,9 +160,16 @@ private enum class AccessEntry(val reason: String? = null) {
 private fun OnlineWorkspace(
     vm: OnlineViewModel, state: OnlineState, garageRequest: Int,
     confirmMileageVehicle: String?, businessRequest: OnlineBusinessNotificationLink?,
-    onMileageRequestHandled: () -> Unit, onBusinessRequestHandled: () -> Unit
+    birthdayRequest: OnlineBirthdayLink?, onMileageRequestHandled: () -> Unit,
+    onBusinessRequestHandled: () -> Unit, onBirthdayRequestHandled: () -> Unit
 ) {
     val user = state.user
+    val accountProfile by vm.accountProfile.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    var birthdayNotificationsEnabled by remember { mutableStateOf(OnlineBirthdayNotifications.hasPermission(context)) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        birthdayNotificationsEnabled = OnlineBirthdayNotifications.hasPermission(context)
+    }
     val workshop = user?.role == UserRole.WORKSHOP.name
     val client = user?.role == UserRole.CLIENT.name
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -163,7 +186,11 @@ private fun OnlineWorkspace(
     var screenSessionVersion by rememberSaveable { mutableIntStateOf(0) }
     var postponedRatings by rememberSaveable(screenSessionVersion) { mutableStateOf(arrayListOf<String>()) }
     var shownRatingKey by rememberSaveable(screenSessionVersion) { mutableStateOf<String?>(null) }
-    var profileMenu by remember { mutableStateOf(false) }
+    var photoPickerUserId by rememberSaveable { mutableStateOf<Long?>(null) }
+    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null && user != null && photoPickerUserId == user.id) vm.uploadAccountAvatar(uri)
+        photoPickerUserId = null
+    }
     val snackbars = remember { SnackbarHostState() }
     val screenState = key(screenSessionVersion) { rememberSaveableStateHolder() }
     val cartCount = state.cart.values.sumOf { it.toLong() }
@@ -173,7 +200,7 @@ private fun OnlineWorkspace(
     val waitingForSession = !sessionResolved && requiresVerifiedSession(activeRoute)
     val inProductDetail = activeRoute == Routes.PRODUCT_DETAIL
     val offerNotifications = user != null && sessionResolved && activeRoute == Routes.HOME &&
-        !notificationOfferClosed && businessRequest == null && confirmMileageVehicle == null &&
+        !notificationOfferClosed && businessRequest == null && birthdayRequest == null && confirmMileageVehicle == null &&
         vm.businessNotificationPreference(user.id) == null
     val showNotificationSettings = user != null && (notificationSettings || offerNotifications)
     val ownerSession = vm.inventoryOwnerSession(user?.id)
@@ -277,7 +304,15 @@ private fun OnlineWorkspace(
             navigation = if (leavingVerifiedAccount) OnlineNavigation(activeRoute) else activeNavigation
         }
         if (user != null) accessEntry = null
-        profileMenu = false
+    }
+    LaunchedEffect(birthdayRequest, sessionResolved, user?.id) {
+        val request = birthdayRequest ?: return@LaunchedEffect
+        if (!sessionResolved) return@LaunchedEffect
+        if (vm.matchesBirthdayLink(request)) {
+            notificationSettings = false
+            selectTab(Routes.ACCOUNT_PROFILE)
+        }
+        onBirthdayRequestHandled()
     }
     LaunchedEffect(businessRequest, sessionResolved, user?.id) {
         val request = businessRequest ?: return@LaunchedEffect
@@ -304,6 +339,7 @@ private fun OnlineWorkspace(
     }
     LaunchedEffect(activeRoute) {
         if (activeRoute == Routes.HOME || activeRoute == CHECKOUT_ROUTE) vm.refresh()
+        if (activeRoute == Routes.ACCOUNT_PROFILE && user != null) vm.refreshAccountProfile()
     }
     LaunchedEffect(state.checkoutReceiptId) {
         val orderId = state.checkoutReceiptId ?: return@LaunchedEffect
@@ -327,7 +363,6 @@ private fun OnlineWorkspace(
         if (!showingAccess || !state.busy) {
             if (showingAccess) vm.clearMessage()
             accessEntry = null
-            profileMenu = false
             calendarDay = null
             screenState.removeState("${user?.id ?: "guest"}:${Routes.HOME}")
             selectTab(Routes.HOME)
@@ -363,15 +398,22 @@ private fun OnlineWorkspace(
     Scaffold(
         topBar = {
             if (!inProductDetail) TopAppBar(
+                navigationIcon = {
+                    if (activeRoute == Routes.ACCOUNT_PROFILE) {
+                        IconButton(onClick = { navigation = navigation.back() }) {
+                            Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Volver")
+                        }
+                    }
+                },
                 title = {
                     Column {
                         Text(
-                            "EdMotor Automotriz",
+                            if (activeRoute == Routes.ACCOUNT_PROFILE) "Perfil" else "EdMotor Automotriz",
                             style = MaterialTheme.typography.titleMedium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        if (workshop) {
+                        if (workshop && activeRoute != Routes.ACCOUNT_PROFILE) {
                             Text(
                                 "Panel del taller",
                                 style = MaterialTheme.typography.labelMedium,
@@ -404,51 +446,15 @@ private fun OnlineWorkspace(
                             Icon(Icons.Outlined.Refresh, if (statisticsVisible) "Actualizar estadísticas" else "Actualizar datos")
                         }
                     }
-                    Box {
-                        IconButton(onClick = {
-                            if (user == null) openAccess(AccessEntry.PROFILE) else profileMenu = true
-                        }) {
-                            Icon(Icons.Outlined.AccountCircle, if (user == null) "Tu perfil, iniciar sesión o registrarte" else "Tu perfil")
-                        }
-                        if (user != null) {
-                            DropdownMenu(expanded = profileMenu, onDismissRequest = { profileMenu = false }) {
-                                Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
-                                    Text(user.displayName, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text(if (workshop) "Dueño del taller" else "Cliente", style = MaterialTheme.typography.bodySmall)
-                                }
-                                HorizontalDivider()
-                                DropdownMenuItem(
-                                    text = { Text("Mi Garaje") },
-                                    onClick = { profileMenu = false; selectTab(Routes.PROFILE) }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Notificaciones") },
-                                    leadingIcon = { Icon(Icons.Outlined.Notifications, contentDescription = null) },
-                                    onClick = { profileMenu = false; notificationSettings = true }
-                                )
-                                if (inventoryAccess != null) {
-                                    DropdownMenuItem(
-                                        text = { Text("Huella para Inventario") },
-                                        leadingIcon = { Icon(Icons.Outlined.Fingerprint, contentDescription = null) },
-                                        onClick = { profileMenu = false; inventoryAccess.openSettings() }
-                                    )
-                                }
-                                if (!workshop) {
-                                    DropdownMenuItem(
-                                        text = { Text("Mis pedidos") },
-                                        onClick = { profileMenu = false; openRoute(Routes.ORDER_MANAGEMENT) }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Actualizar datos") },
-                                        enabled = !state.busy,
-                                        onClick = { profileMenu = false; vm.refresh() }
-                                    )
-                                }
-                                DropdownMenuItem(
-                                    text = { Text("Cerrar sesión") },
-                                    enabled = !state.busy,
-                                    onClick = { profileMenu = false; selectTab(Routes.HOME); vm.logout() }
-                                )
+                    if (activeRoute != Routes.ACCOUNT_PROFILE) {
+                        IconButton(
+                            onClick = { openRoute(Routes.ACCOUNT_PROFILE) },
+                            modifier = Modifier.semantics { contentDescription = "Tu perfil" }
+                        ) {
+                            if (user == null) {
+                                Icon(Icons.Outlined.AccountCircle, contentDescription = null)
+                            } else {
+                                OnlineProfileAvatar(user.displayName, accountProfile.avatar, Modifier.size(32.dp))
                             }
                         }
                     }
@@ -515,6 +521,31 @@ private fun OnlineWorkspace(
                                     .filter(String::isNotBlank).joinToString(" · ")
                                 DashboardEvidenceVehicle(vehicle.id.toString(), label)
                             }
+                    )
+                    Routes.ACCOUNT_PROFILE -> OnlineAccountProfileScreen(
+                        user = user,
+                        profile = accountProfile,
+                        birthdayGreeting = OnlineBirthdayNotifications.celebrationYear(accountProfile.data?.birthDate) != null,
+                        birthdayNotificationsEnabled = birthdayNotificationsEnabled,
+                        onSignIn = { openAccess(AccessEntry.PROFILE) },
+                        onRegister = { openAccess(AccessEntry.PROFILE_REGISTER) },
+                        onSaveDetails = vm::saveAccountProfile,
+                        onChoosePhoto = {
+                            if (user != null) {
+                                photoPickerUserId = user.id
+                                photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                            }
+                        },
+                        onRemovePhoto = vm::removeAccountAvatar,
+                        onNotifications = { notificationSettings = true },
+                        onInventoryProtection = inventoryAccess?.let { { it.openSettings() } },
+                        onSignOut = if (state.busy) null else {
+                            { selectTab(Routes.HOME); vm.logout() }
+                        },
+                        onRetry = vm::refreshAccountProfile,
+                        onGarage = { selectTab(Routes.PROFILE) },
+                        onOrders = if (client) ({ openRoute(Routes.ORDER_MANAGEMENT) }) else null,
+                        onRefresh = if (client && !state.busy) ({ vm.refresh(); vm.refreshAccountProfile() }) else null
                     )
                     Routes.PROFILE -> if (user == null) GuestGarageScreen(
                         onCreateAccount = { openAccess(AccessEntry.GARAGE) },
@@ -634,7 +665,7 @@ private fun OnlineWorkspace(
                                 }
                             )
                         }
-                        if (activeRoute == Routes.HOME && client && sessionResolved && !profileMenu && !showNotificationSettings &&
+                        if (activeRoute == Routes.HOME && client && sessionResolved && !showNotificationSettings &&
                             accessEntry == null && !voiceSearch.isDictating && voiceSearch.error == null
                         ) {
                             val pending = pendingRatingPrompts(state.eligibleRatings, postponedRatings)
@@ -664,6 +695,7 @@ private fun OnlineWorkspace(
     }
     if (user != null && showNotificationSettings) {
         OnlineNotificationSettings(vm, user, state.vehicles, onboarding = offerNotifications && !notificationSettings) {
+            birthdayNotificationsEnabled = OnlineBirthdayNotifications.hasPermission(context)
             notificationOfferClosed = true
             notificationSettings = false
         }

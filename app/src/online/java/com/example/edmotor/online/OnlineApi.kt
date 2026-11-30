@@ -51,6 +51,26 @@ internal interface OnlineService {
     @POST("auth/logout")
     suspend fun logout(@Header("Authorization") auth: String)
 
+    @GET("profile")
+    suspend fun accountProfile(@Header("Authorization") auth: String): OnlineAccountProfile
+
+    @PUT("profile")
+    suspend fun updateAccountProfile(
+        @Header("Authorization") auth: String, @Body details: OnlineAccountProfileDetails
+    ): OnlineAccountProfile
+
+    @Streaming
+    @GET("profile/avatar")
+    suspend fun accountAvatar(@Header("Authorization") auth: String): ResponseBody
+
+    @PUT("profile/avatar")
+    suspend fun updateAccountAvatar(
+        @Header("Authorization") auth: String, @Body photo: RequestBody
+    ): OnlineAccountProfile
+
+    @DELETE("profile/avatar")
+    suspend fun removeAccountAvatar(@Header("Authorization") auth: String): OnlineAccountProfile
+
     @GET("products")
     suspend fun products(@Header("Authorization") auth: String? = null): List<OnlineProduct>
 

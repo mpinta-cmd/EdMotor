@@ -37,7 +37,7 @@ import com.example.edmotor.mileage.MileageReminderNotifier
 import com.example.edmotor.model.UserRole
 import com.example.edmotor.ui.components.EdMotorBottomSheet
 
-private enum class NotificationSelection { WORKSHOP_ACTIVITY, MILEAGE, BOTH }
+private enum class NotificationSelection { WORKSHOP_ACTIVITY, MILEAGE, BOTH, BIRTHDAY }
 
 @Composable
 internal fun OnlineNotificationSettings(
@@ -52,7 +52,10 @@ internal fun OnlineNotificationSettings(
     val client = user.role == UserRole.CLIENT.name
     val profile = vm.onlineProfileScope(user.id)
     val mileageRevision by MileageReminderNotifier.changes.collectAsStateWithLifecycle()
+    val accountProfile by vm.accountProfile.collectAsStateWithLifecycle()
+    val birthdaySaved = accountProfile.data?.birthDate != null
     var systemAllowed by remember { mutableStateOf(OnlineBusinessNotifications.hasPermission(context)) }
+    var birthdayAllowed by remember { mutableStateOf(OnlineBirthdayNotifications.hasPermission(context)) }
     var businessAllowed by remember(user.id) { mutableStateOf(vm.businessNotificationPreference(user.id) == true) }
     var pending by rememberSaveable(user.id) { mutableStateOf<NotificationSelection?>(null) }
     var systemSettingsNeeded by rememberSaveable(user.id) { mutableStateOf(false) }
@@ -62,7 +65,10 @@ internal fun OnlineNotificationSettings(
 
     DisposableEffect(lifecycle, context) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) systemAllowed = OnlineBusinessNotifications.hasPermission(context)
+            if (event == Lifecycle.Event.ON_RESUME) {
+                systemAllowed = OnlineBusinessNotifications.hasPermission(context)
+                birthdayAllowed = OnlineBirthdayNotifications.hasPermission(context)
+            }
         }
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer) }
@@ -78,8 +84,14 @@ internal fun OnlineNotificationSettings(
     )
 
     fun enable(choice: NotificationSelection) {
-        if (choice != NotificationSelection.MILEAGE) updateBusiness(true)
-        if (client && choice != NotificationSelection.WORKSHOP_ACTIVITY) updateMileage(true)
+        if (choice == NotificationSelection.WORKSHOP_ACTIVITY || choice == NotificationSelection.BOTH) {
+            updateBusiness(true)
+        }
+        if (client && (choice == NotificationSelection.MILEAGE || choice == NotificationSelection.BOTH)) {
+            updateMileage(true)
+        }
+        birthdayAllowed = OnlineBirthdayNotifications.hasPermission(context)
+        vm.updateBirthdaySchedule()
         if (onboarding) onClose()
     }
 
@@ -98,7 +110,15 @@ internal fun OnlineNotificationSettings(
 
     fun request(choice: NotificationSelection) {
         if (systemAllowed) {
-            enable(choice)
+            if (choice == NotificationSelection.BIRTHDAY && !birthdayAllowed && Build.VERSION.SDK_INT >= 26) {
+                context.startActivity(
+                    Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                        .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                        .putExtra(Settings.EXTRA_CHANNEL_ID, OnlineBirthdayNotifications.CHANNEL)
+                )
+            } else {
+                enable(choice)
+            }
         } else if (Build.VERSION.SDK_INT >= 33 && !systemSettingsNeeded && ContextCompat.checkSelfPermission(
                 context, Manifest.permission.POST_NOTIFICATIONS
             ) != PackageManager.PERMISSION_GRANTED
@@ -132,6 +152,20 @@ internal fun OnlineNotificationSettings(
                     if (client) {
                         NotificationPreference("Aceite y correa de distribución", mileageAllowed) { enabled ->
                             if (enabled) request(NotificationSelection.MILEAGE) else updateMileage(false)
+                        }
+                    }
+                    if (birthdaySaved) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Saludo de cumpleaños", modifier = Modifier.weight(1f))
+                            if (birthdayAllowed) {
+                                Text("Activo", style = MaterialTheme.typography.labelLarge)
+                            } else {
+                                TextButton(onClick = { request(NotificationSelection.BIRTHDAY) }) { Text("Activar") }
+                            }
                         }
                     }
                 }

@@ -56,7 +56,7 @@ internal data class OnlineNavigation(
 }
 
 internal fun requiresVerifiedSession(route: String): Boolean = when (route) {
-    Routes.ORDER_MANAGEMENT, Routes.STATISTICS, CHECKOUT_ROUTE, PURCHASE_RECEIPT_ROUTE -> true
+    Routes.ACCOUNT_PROFILE, Routes.ORDER_MANAGEMENT, Routes.STATISTICS, CHECKOUT_ROUTE, PURCHASE_RECEIPT_ROUTE -> true
     else -> false
 }
 
