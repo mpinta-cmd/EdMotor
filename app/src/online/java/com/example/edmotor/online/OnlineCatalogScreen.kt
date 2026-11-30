@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -34,11 +36,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AddAPhoto
 import androidx.compose.material.icons.outlined.AddShoppingCart
+import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.GridView
@@ -200,7 +204,10 @@ internal fun OnlineCatalogScreen(
     }
 
     Column(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxWidth().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(
+            Modifier.fillMaxWidth().padding(top = if (workshop) 8.dp else 12.dp),
+            verticalArrangement = Arrangement.spacedBy(if (workshop) 4.dp else 10.dp)
+        ) {
             Box(Modifier.padding(horizontal = 16.dp)) {
                 OnlineVoiceSearchField(voiceSearch)
             }
@@ -228,15 +235,20 @@ internal fun OnlineCatalogScreen(
             columns = GridCells.Adaptive(if (LocalDensity.current.fontScale > 1.4f) 230.dp else 155.dp),
             state = gridState,
             modifier = Modifier.weight(1f).fillMaxWidth(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
+            contentPadding = PaddingValues(
+                start = 16.dp, end = 16.dp, top = if (workshop) 8.dp else 14.dp, bottom = 16.dp
+            ),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             if (!hasFilters) {
                 item(key = "catalog-cover", span = { GridItemSpan(maxLineSpan) }) {
-                    CatalogCover(isWorkshop = workshop) {
-                        if (workshop) scope.launch { gridState.animateScrollToItem(1) }
-                        else onOpenAppointments()
+                    if (workshop) {
+                        CatalogCover(isWorkshop = true) {
+                            scope.launch { gridState.animateScrollToItem(1) }
+                        }
+                    } else {
+                        CatalogAppointmentLink(onOpenAppointments)
                     }
                 }
             }
@@ -389,6 +401,47 @@ private fun OnlineCatalogResults(title: String, count: Int) {
 }
 
 @Composable
+private fun CatalogAppointmentLink(onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        color = colors.surface,
+        contentColor = colors.onSurface,
+        border = BorderStroke(1.dp, colors.outlineVariant)
+    ) {
+        Row(
+            modifier = Modifier.heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 7.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                Modifier.size(28.dp).background(colors.primaryContainer, MaterialTheme.shapes.small),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    Icons.Outlined.CalendarMonth,
+                    contentDescription = null,
+                    tint = colors.onPrimaryContainer,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+            Text(
+                "Agendar cita",
+                style = MaterialTheme.typography.labelLarge,
+                modifier = Modifier.weight(1f)
+            )
+            Icon(
+                Icons.AutoMirrored.Outlined.ArrowForward,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp)
+            )
+        }
+    }
+}
+
+@Composable
 internal fun OnlineFavoriteButton(
     name: String,
     isFavorite: Boolean,
@@ -438,13 +491,13 @@ private fun OnlineProductCard(
         color = colors.surface,
         border = BorderStroke(1.dp, colors.outline)
     ) {
-        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            OnlineStockQuantity(product.stock, isReference, Modifier.fillMaxWidth())
+        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(if (workshop) 6.dp else 5.dp)) {
+            if (workshop) OnlineStockQuantity(product.stock, isReference, Modifier.fillMaxWidth())
             Box {
                 OnlineProductPhoto(
                     vm,
                     product.displayPhotoUrl,
-                    Modifier.fillMaxWidth().aspectRatio(4f / 3f),
+                    Modifier.fillMaxWidth().then(if (workshop) Modifier.aspectRatio(4f / 3f) else Modifier.height(92.dp)),
                     referenceDrawable = referenceCatalogImage(product.id)
                 )
                 if (!isReference) {
@@ -469,17 +522,23 @@ private fun OnlineProductCard(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
-            Text(product.category, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
-            if (!isReference) OnlineProductRating(product)
-            OnlineProductPrice(product)
-            if (product.description.isNotBlank()) {
-                Text(
-                    product.description,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+            if (workshop) {
+                Text(product.category, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+                if (!isReference) OnlineProductRating(product)
+                OnlineProductPrice(product)
+                if (product.description.isNotBlank()) {
+                    Text(
+                        product.description,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            } else {
+                OnlineProductPrice(product)
+                CatalogAvailability(product.stock, isReference)
+                if (!isReference) OnlineProductRating(product)
             }
             if (isReference) return@Column
 
@@ -501,6 +560,21 @@ private fun OnlineProductCard(
             } else {
                 OnlineCatalogCartControls(product, quantity, enabled = !busy, onAdd = onAdd, onRemove = onRemove)
             }
+        }
+    }
+}
+
+@Composable
+private fun CatalogAvailability(stock: Int, isReference: Boolean) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        shape = MaterialTheme.shapes.small,
+        color = if (stock <= 0) colors.errorContainer else colors.primaryContainer,
+        contentColor = if (stock <= 0) colors.onErrorContainer else colors.onPrimaryContainer
+    ) {
+        Column(Modifier.padding(horizontal = 7.dp, vertical = 4.dp)) {
+            if (isReference) Text("Cantidad de referencia", style = MaterialTheme.typography.labelSmall)
+            Text(stockQuantityText(stock), style = MaterialTheme.typography.labelMedium)
         }
     }
 }

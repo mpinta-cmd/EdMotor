@@ -5,8 +5,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -30,7 +32,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -134,48 +135,11 @@ internal fun OnlineProductDetailScreen(
             return@Column
         }
 
-        OnlineStockQuantity(
-            stock = product.stock,
-            isReference = isReference,
-            modifier = Modifier.widthIn(max = 680.dp).fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 10.dp)
-        )
-
         Column(
             modifier = Modifier.weight(1f).widthIn(max = 680.dp).fillMaxWidth()
-                .verticalScroll(rememberScrollState()).padding(16.dp),
+                .verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Surface(
-                color = EdMotorPhotoMatte,
-                shape = RoundedCornerShape(22.dp),
-                border = BorderStroke(1.dp, colors.outline)
-            ) {
-                Box(Modifier.fillMaxWidth().heightIn(min = 240.dp)) {
-                    OnlineProductPhoto(
-                        vm,
-                        product.displayPhotoUrl,
-                        Modifier.matchParentSize().padding(12.dp)
-                            .semantics { contentDescription = "Foto de ${product.name}" },
-                        referenceDrawable = referenceCatalogImage(product.id)
-                    )
-                    when {
-                        isReference -> Unit
-                        product.stock <= 0 -> DetailStockBadge("AGOTADO", Modifier.align(Alignment.TopStart))
-                        product.currentPriceCop < product.priceCop ->
-                            DetailStockBadge("PROMOCIÓN", Modifier.align(Alignment.TopStart))
-                        else -> Unit
-                    }
-                    if (!workshop && !isReference) {
-                        OnlineFavoriteButton(
-                            product.name,
-                            product.id in state.favoriteProductIds,
-                            { vm.toggleFavorite(product.id) },
-                            Modifier.align(Alignment.TopEnd).padding(6.dp)
-                        )
-                    }
-                }
-            }
-
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     product.category.uppercase(),
@@ -185,26 +149,39 @@ internal fun OnlineProductDetailScreen(
                 )
                 Text(
                     product.name,
+                    modifier = Modifier.semantics { heading() },
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.ExtraBold
                 )
                 if (!isReference) OnlineProductRating(product, detailed = true)
             }
 
+            DetailPricing(product, isReference)
+
             Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
-                border = BorderStroke(1.dp, colors.outline),
-                color = colors.surface
+                color = EdMotorPhotoMatte,
+                shape = RoundedCornerShape(22.dp),
+                border = BorderStroke(1.dp, colors.outline)
             ) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        if (isReference || (product.supplierPageUrl != null && product.stock == 0)) {
-                            "PRECIO DE REFERENCIA"
-                        } else "PRECIO DEL PRODUCTO",
-                        style = MaterialTheme.typography.labelMedium
+                Box(Modifier.fillMaxWidth().heightIn(min = 150.dp, max = 208.dp).aspectRatio(1.9f)) {
+                    OnlineProductPhoto(
+                        vm,
+                        product.displayPhotoUrl,
+                        Modifier.matchParentSize().padding(8.dp)
+                            .semantics { contentDescription = "Foto de ${product.name}" },
+                        referenceDrawable = referenceCatalogImage(product.id)
                     )
-                    OnlineProductPrice(product, prominent = true)
+                    if (!isReference && product.stock > 0 && product.currentPriceCop < product.priceCop) {
+                        DetailStockBadge("PROMOCIÓN", Modifier.align(Alignment.TopStart))
+                    }
+                    if (!workshop && !isReference) {
+                        OnlineFavoriteButton(
+                            product.name,
+                            product.id in state.favoriteProductIds,
+                            { vm.toggleFavorite(product.id) },
+                            Modifier.align(Alignment.TopEnd).padding(6.dp)
+                        )
+                    }
                 }
             }
 
@@ -237,10 +214,6 @@ internal fun OnlineProductDetailScreen(
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
-                        DetailInformation(
-                            if (workshop) "Existencias disponibles" else "Unidades en tu carrito",
-                            if (workshop) product.stock.toString() else quantity.toString()
-                        )
                         DetailInformation("Identificación", "REF-${product.id}")
                     }
                 }
@@ -253,11 +226,9 @@ internal fun OnlineProductDetailScreen(
             product = product,
             state = state,
             quantity = quantity,
-            cartCount = cartCount,
             workshop = workshop,
             onAdd = { vm.addToCart(product.id) },
             onRemove = { vm.removeFromCart(product.id) },
-            onOpenCart = onOpenCart,
             onEdit = { editing = true },
             onDeactivate = { confirmingRemoval = true }
         )
@@ -286,18 +257,54 @@ internal fun OnlineProductDetailScreen(
 }
 
 @Composable
+private fun DetailPricing(product: OnlineProduct, isReference: Boolean) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        border = BorderStroke(1.dp, colors.outline),
+        color = colors.surface
+    ) {
+        FlowRow(
+            modifier = Modifier.fillMaxWidth().padding(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Column(
+                Modifier.weight(1f).widthIn(min = 132.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    if (isReference || (product.supplierPageUrl != null && product.stock == 0)) {
+                        "PRECIO DE REFERENCIA"
+                    } else "PRECIO DEL PRODUCTO",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.onSurfaceVariant
+                )
+                OnlineProductPrice(product, prominent = true)
+            }
+            OnlineStockQuantity(
+                stock = product.stock,
+                isReference = isReference,
+                modifier = Modifier.weight(1f).widthIn(min = 132.dp)
+            )
+        }
+    }
+}
+
+@Composable
 private fun ProductDetailFooter(
     product: OnlineProduct,
     state: OnlineState,
     quantity: Int,
-    cartCount: Long,
     workshop: Boolean,
     onAdd: () -> Unit,
     onRemove: () -> Unit,
-    onOpenCart: () -> Unit,
     onEdit: () -> Unit,
     onDeactivate: () -> Unit
 ) {
+    if (!workshop && quantity == 0 && product.stock <= 0) return
+
     val colors = MaterialTheme.colorScheme
     val enabled = !state.busy && state.pendingOrder == null
     val canAdd = enabled && quantity < product.stock
@@ -324,16 +331,13 @@ private fun ProductDetailFooter(
                     }
                     return@Column
                 }
-                if (product.stock > 0 || quantity > 0) {
+                if (quantity > 0) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Column(Modifier.weight(1f)) {
-                            Text("Cantidad", fontWeight = FontWeight.Bold)
-                            Text("$quantity en carrito", style = MaterialTheme.typography.bodySmall)
-                        }
+                        Text("En tu carrito", Modifier.weight(1f), fontWeight = FontWeight.Bold)
                         Box(Modifier.width(148.dp)) {
                             OnlineCatalogQuantityControls(
                                 name = product.name,
@@ -345,25 +349,19 @@ private fun ProductDetailFooter(
                             )
                         }
                     }
-                }
-                Button(
-                    onClick = {
-                        haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-                        onAdd()
-                    },
-                    enabled = canAdd,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                ) {
-                    Icon(Icons.Outlined.AddShoppingCart, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(when {
-                        product.stock <= 0 -> "Producto agotado"
-                        quantity > 0 -> "Agregar otra unidad"
-                        else -> "Agregar al carrito"
-                    })
-                }
-                OutlinedButton(onClick = onOpenCart, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                    Text("Ver mi carrito ($cartCount)")
+                } else {
+                    Button(
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                            onAdd()
+                        },
+                        enabled = canAdd,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    ) {
+                        Icon(Icons.Outlined.AddShoppingCart, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Agregar al carrito")
+                    }
                 }
             }
         }
