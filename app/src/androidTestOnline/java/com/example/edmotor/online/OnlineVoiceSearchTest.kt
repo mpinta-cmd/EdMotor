@@ -3,7 +3,9 @@ package com.example.edmotor.online
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.os.SystemClock
 import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.result.ActivityResult
 import androidx.activity.result.ActivityResultRegistry
@@ -64,6 +66,7 @@ class OnlineVoiceSearchTest {
         assertTrue(quietRadius > 0)
         assertTrue(feedbackRadius(inactive, speaking) > quietRadius)
 
+        activeMic.performClick()
         compose.runOnIdle { recognizer.result("radiador aveo") }
         assertEquals(0, feedbackRadius(inactive, mic.captureToImage()))
     }
@@ -123,20 +126,101 @@ class OnlineVoiceSearchTest {
     }
 
     @Test
-    fun speechWithNoWordsKeepsTheTypedSearch() {
+    fun stoppingDictationWithNoWordsKeepsTheTypedSearch() {
         val recognizer = FakeVoiceRecognizer()
         showSearch(recognizer)
         compose.onNode(hasSetTextAction() and hasText("Buscar repuestos")).performTextReplacement("Bombillo")
         compose.onNodeWithContentDescription("Buscar por voz").performClick()
 
+        compose.runOnIdle { recognizer.level(0.6f) }
+        compose.onNodeWithContentDescription("Detener dictado").performClick()
         compose.runOnIdle {
-            recognizer.level(0.6f)
             recognizer.result(null)
             assertFalse(searchState.isListening)
             assertEquals(0f, searchState.inputLevel.value, 0f)
             assertEquals("Bombillo", searchState.query)
         }
         compose.onNodeWithText("Revisa tu búsqueda").assertDoesNotExist()
+    }
+
+    @Test
+    fun dictationContinuesAfterAOneSecondPauseAndCombinesBothPhrases() {
+        val recognizer = FakeVoiceRecognizer()
+        showSearch(recognizer)
+        compose.onNodeWithContentDescription("Buscar por voz").performClick()
+
+        val (firstResult, pausedAt) = compose.runOnIdle {
+            recognizer.beginningOfSpeech()
+            recognizer.partial("radiador")
+            val firstResult = recognizer.resultCallback
+            recognizer.result("radiador")
+            assertEquals("radiador", searchState.query)
+            assertTrue(searchState.isListening)
+            firstResult to SystemClock.elapsedRealtime()
+        }
+        compose.waitUntil(timeoutMillis = 3_000) {
+            recognizer.startCalls >= 2 && SystemClock.elapsedRealtime() - pausedAt >= 1_000
+        }
+        compose.onNodeWithContentDescription("Detener dictado").assertIsDisplayed()
+        compose.runOnIdle {
+            recognizer.beginningOfSpeech()
+            recognizer.partial("ave")
+            assertEquals("radiador ave", searchState.query)
+            firstResult("respuesta atrasada")
+            assertEquals("radiador ave", searchState.query)
+            recognizer.partial("Aveo")
+            assertEquals("radiador Aveo", searchState.query)
+        }
+
+        compose.onNodeWithContentDescription("Detener dictado").performClick()
+        compose.runOnIdle {
+            recognizer.result("Aveo")
+            assertFalse(searchState.isListening)
+            assertEquals(1, recognizer.stopCalls)
+            assertEquals(2, recognizer.startCalls)
+        }
+        compose.onNode(hasSetTextAction() and hasText("radiador Aveo")).assertIsDisplayed()
+    }
+
+    @Test
+    fun providerNoMatchKeepsRecognizedPartialAcrossThePause() {
+        val recognizer = FakeVoiceRecognizer()
+        showSearch(recognizer)
+        compose.onNodeWithContentDescription("Buscar por voz").performClick()
+
+        compose.runOnIdle {
+            recognizer.beginningOfSpeech()
+            recognizer.partial("filtro")
+            recognizer.error(SpeechRecognizer.ERROR_NO_MATCH)
+            assertEquals("filtro", searchState.query)
+        }
+        compose.waitUntil(timeoutMillis = 2_500) { recognizer.startCalls >= 2 }
+        compose.runOnIdle {
+            recognizer.beginningOfSpeech()
+            recognizer.partial("de aceite")
+            assertEquals("filtro de aceite", searchState.query)
+        }
+        compose.onNodeWithContentDescription("Detener dictado").performClick()
+        compose.runOnIdle { recognizer.result("de aceite") }
+        compose.onNode(hasSetTextAction() and hasText("filtro de aceite")).assertIsDisplayed()
+    }
+
+    @Test
+    fun editingDuringAPauseCancelsTheScheduledRestart() {
+        val recognizer = FakeVoiceRecognizer()
+        showSearch(recognizer)
+        compose.onNodeWithContentDescription("Buscar por voz").performClick()
+
+        val editedAt = compose.runOnIdle {
+            recognizer.beginningOfSpeech()
+            recognizer.result("radiador")
+            searchState.editQuery("filtro manual")
+            assertFalse(searchState.isListening)
+            SystemClock.elapsedRealtime()
+        }
+        compose.waitUntil(timeoutMillis = 2_000) { SystemClock.elapsedRealtime() - editedAt >= 350 }
+        compose.runOnIdle { assertEquals(1, recognizer.startCalls) }
+        compose.onNode(hasSetTextAction() and hasText("filtro manual")).assertIsDisplayed()
     }
 
     @Test
@@ -270,8 +354,14 @@ class OnlineVoiceSearchTest {
     ) : OnlineVoiceRecognizer {
         override val hasPermission = true
         private lateinit var onPartial: (String) -> Unit
-        private lateinit var onResult: (String?) -> Unit
+        private lateinit var onError: (Int) -> Unit
+        private lateinit var onSpeechStarted: () -> Unit
+        lateinit var resultCallback: (String?) -> Unit
+            private set
         lateinit var levelCallback: (Float) -> Unit
+            private set
+        @Volatile
+        var startCalls = 0
             private set
         var stopCalls = 0
             private set
@@ -280,11 +370,15 @@ class OnlineVoiceSearchTest {
             onPartial: (String) -> Unit,
             onResult: (String?) -> Unit,
             onError: (Int) -> Unit,
-            onLevel: (Float) -> Unit
+            onLevel: (Float) -> Unit,
+            onSpeechStarted: () -> Unit
         ): Boolean {
             this.onPartial = onPartial
-            this.onResult = onResult
+            this.onError = onError
+            this.onSpeechStarted = onSpeechStarted
+            resultCallback = onResult
             levelCallback = onLevel
+            startCalls++
             return true
         }
 
@@ -294,9 +388,13 @@ class OnlineVoiceSearchTest {
 
         override fun cancel() = Unit
 
+        fun beginningOfSpeech() = onSpeechStarted()
+
         fun partial(transcript: String) = onPartial(transcript)
 
-        fun result(transcript: String?) = onResult(transcript)
+        fun result(transcript: String?) = resultCallback(transcript)
+
+        fun error(code: Int) = onError(code)
 
         fun level(value: Float) = levelCallback(value)
     }

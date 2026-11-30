@@ -31,6 +31,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -247,7 +248,9 @@ internal fun rememberOnlineVoiceSearch(
 ): OnlineVoiceSearchState {
     val context = LocalContext.current.applicationContext
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val recognizer = nativeRecognizer ?: remember(context) { AndroidOnlineVoiceRecognizer(context) }
+    val transport = nativeRecognizer ?: remember(context) { AndroidOnlineVoiceRecognizer(context) }
+    val scope = rememberCoroutineScope()
+    val recognizer = remember(transport, scope) { ContinuingOnlineVoiceRecognizer(transport, scope) }
     val query = rememberSaveable { mutableStateOf("") }
     val error = rememberSaveable { mutableStateOf<String?>(null) }
     val pendingResult = rememberSaveable { mutableStateOf<String?>(null) }

@@ -18,7 +18,8 @@ internal interface OnlineVoiceRecognizer {
         onPartial: (String) -> Unit,
         onResult: (String?) -> Unit,
         onError: (Int) -> Unit,
-        onLevel: (Float) -> Unit
+        onLevel: (Float) -> Unit,
+        onSpeechStarted: () -> Unit = {}
     ): Boolean
     fun stop()
     fun cancel()
@@ -41,7 +42,8 @@ internal class AndroidOnlineVoiceRecognizer(context: Context) : OnlineVoiceRecog
         onPartial: (String) -> Unit,
         onResult: (String?) -> Unit,
         onError: (Int) -> Unit,
-        onLevel: (Float) -> Unit
+        onLevel: (Float) -> Unit,
+        onSpeechStarted: () -> Unit
     ): Boolean {
         if (session != null || !hasPermission || !isAvailable) return false
 
@@ -64,7 +66,9 @@ internal class AndroidOnlineVoiceRecognizer(context: Context) : OnlineVoiceRecog
                 }
 
                 override fun onReadyForSpeech(params: Bundle?) = Unit
-                override fun onBeginningOfSpeech() = Unit
+                override fun onBeginningOfSpeech() {
+                    if (session === current && !speechEnded) onSpeechStarted()
+                }
                 override fun onRmsChanged(rmsdB: Float) {
                     if (session === current && !speechEnded && rmsdB.isFinite()) {
                         // Approximate a visual range for Android recognizers with different scales.
@@ -132,6 +136,12 @@ internal fun voiceRecognitionIntent(partialResults: Boolean): Intent =
         .putExtra(RecognizerIntent.EXTRA_PROMPT, "Di el repuesto que buscas")
         .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
         .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, partialResults)
+        .apply {
+            if (partialResults) {
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 2_000L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 3_000L)
+            }
+        }
 
 internal fun List<String>?.firstVoiceQuery(): String? =
     this?.firstNotNullOfOrNull { it.trim().takeIf(String::isNotEmpty) }
