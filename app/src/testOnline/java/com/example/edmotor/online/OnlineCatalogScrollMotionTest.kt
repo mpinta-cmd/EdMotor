@@ -1,10 +1,29 @@
 package com.example.edmotor.online
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class OnlineCatalogScrollMotionTest {
     private val motion = OnlineCatalogScrollMotion(travelPx = 100f, flingVelocityPx = 500f)
+
+    @Test
+    fun keepsBarsVisibleWhenTheLastRowWouldFitAfterExpandingTheGrid() {
+        assertFalse(catalogHasSpaceToHideBars(1520, 1340, 0, 2, 250, 550))
+        assertFalse(catalogHasSpaceToHideBars(1890, 1340, 0, 2, 250, 550))
+    }
+
+    @Test
+    fun keepsBarsVisibleWhenOnlyAnIncompleteUnmeasuredRowRemains() {
+        assertFalse(catalogHasSpaceToHideBars(1670, 1340, 1, 2, 250, 550))
+    }
+
+    @Test
+    fun allowsBarsToHideWhenEnoughMeasuredOrFullUnmeasuredRowsRemain() {
+        assertTrue(catalogHasSpaceToHideBars(1891, 1340, 0, 2, 250, 550))
+        assertTrue(catalogHasSpaceToHideBars(1580, 1340, 6, 2, 250, 550))
+    }
 
     @Test
     fun negativeConsumedScrollMovesBarsThroughIntermediatePositions() {

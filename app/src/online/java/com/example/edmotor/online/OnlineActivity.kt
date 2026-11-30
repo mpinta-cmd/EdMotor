@@ -197,6 +197,7 @@ private fun OnlineWorkspace(
         (!workshop || inventoryAccess?.locked == false) &&
         (state.products.isNotEmpty() || !catalogSync.waitingForFirstData)
     val catalogBarsTarget = remember(activeRoute, user?.id, accessEntry, catalogAvailable) { mutableFloatStateOf(0f) }
+    val catalogBottomBarHeight = remember(catalogBarsTarget) { mutableIntStateOf(0) }
     val catalogBarsProgress = key(catalogBarsTarget) {
         animateFloatAsState(
             targetValue = catalogBarsTarget.floatValue,
@@ -453,7 +454,12 @@ private fun OnlineWorkspace(
                     )
                 }
                 if (activeRoute == Routes.HOME) {
-                    OnlineCatalogSlidingBar(catalogBarsProgress, atTop = false, content = navigationBar)
+                    OnlineCatalogSlidingBar(
+                        catalogBarsProgress,
+                        atTop = false,
+                        onExpandedHeightChanged = { catalogBottomBarHeight.intValue = it },
+                        content = navigationBar
+                    )
                 } else {
                     navigationBar()
                 }
@@ -610,6 +616,7 @@ private fun OnlineWorkspace(
                                 voiceSearch = voiceSearch,
                                 barsTarget = catalogBarsTarget,
                                 barsProgress = catalogBarsProgress,
+                                bottomBarHeight = catalogBottomBarHeight,
                                 onReviewOrder = { openRoute(Routes.CAR) },
                                 onOpenProduct = { productId ->
                                     detailProductId = productId

@@ -10,6 +10,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.hideFromAccessibility
 import kotlin.math.roundToInt
@@ -18,6 +19,7 @@ import kotlin.math.roundToInt
 internal fun OnlineCatalogSlidingBar(
     hiddenFraction: State<Float>,
     atTop: Boolean,
+    onExpandedHeightChanged: (Int) -> Unit,
     content: @Composable () -> Unit
 ) {
     val accessibilityHidden by remember(hiddenFraction) {
@@ -30,7 +32,7 @@ internal fun OnlineCatalogSlidingBar(
     }
     val insets = if (atTop) Modifier else Modifier.navigationBarsPadding()
     Layout(
-        content = { Box { content() } },
+        content = { Box(Modifier.onSizeChanged { onExpandedHeightChanged(it.height) }) { content() } },
         modifier = insets.clipToBounds().then(semantics)
     ) { measurables, constraints ->
         val bar = measurables.single().measure(constraints.copy(minHeight = 0))

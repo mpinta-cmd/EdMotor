@@ -29,6 +29,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridLayoutInfo
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -62,12 +63,14 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.IntState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -123,6 +126,8 @@ import java.text.NumberFormat
 import java.util.Locale
 
 private val localeColombia = Locale("es", "CO")
+private val catalogCardPadding = 10.dp
+private val customerCatalogPhotoHeight = 92.dp
 
 internal val OnlineProduct.currentPriceCop: Long
     get() = promotionPriceCop?.takeIf { it in 1 until priceCop } ?: priceCop
@@ -140,6 +145,7 @@ internal fun OnlineCatalogScreen(
     voiceSearch: OnlineVoiceSearchState,
     barsTarget: MutableFloatState,
     barsProgress: State<Float>,
+    bottomBarHeight: IntState,
     onReviewOrder: () -> Unit,
     onOpenProduct: (Long) -> Unit
 ) {
@@ -221,15 +227,27 @@ internal fun OnlineCatalogScreen(
     val motion = remember(density) {
         with(density) { OnlineCatalogScrollMotion(travelPx = 108.dp.toPx(), flingVelocityPx = 360.dp.toPx()) }
     }
-    val catalogScroll = remember(gridState, motion, barsTarget) {
+    val topBarHeight = remember { mutableIntStateOf(0) }
+    val minimumRowHeightPx = with(density) {
+        (if (workshop) catalogCardPadding * 2 else customerCatalogPhotoHeight).roundToPx()
+    }
+    val marginPx = with(density) { 16.dp.roundToPx() }
+    val catalogScroll = remember(gridState, motion, barsTarget, bottomBarHeight, minimumRowHeightPx, marginPx) {
         object : NestedScrollConnection {
             override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
                 if (source == NestedScrollSource.UserInput && !latestKeepSearchVisible) {
+                    val fraction = barsTarget.floatValue
+                    val canBeginHiding = consumed.y < 0f && gridState.canScrollForward &&
+                        topBarHeight.intValue > 0 && bottomBarHeight.intValue > 0 &&
+                        gridState.layoutInfo.hasRoomToHideBars(
+                            minimumRowHeightPx,
+                            topBarHeight.intValue + bottomBarHeight.intValue + marginPx
+                        )
                     barsTarget.floatValue = motion.drag(
-                        fraction = barsTarget.floatValue,
+                        fraction = fraction,
                         consumedY = consumed.y,
                         availableY = available.y,
-                        canHide = canHideBars && (gridState.canScrollForward || barsTarget.floatValue > 0f)
+                        canHide = canHideBars && (fraction > 0f || canBeginHiding)
                     )
                 }
                 return Offset.Zero
@@ -266,7 +284,11 @@ internal fun OnlineCatalogScreen(
     }
 
     Column(Modifier.fillMaxSize()) {
-        OnlineCatalogSlidingBar(barsProgress, atTop = true) {
+        OnlineCatalogSlidingBar(
+            barsProgress,
+            atTop = true,
+            onExpandedHeightChanged = { topBarHeight.intValue = it }
+        ) {
             Column(
                 Modifier.fillMaxWidth().padding(top = if (workshop) 8.dp else 12.dp),
                 verticalArrangement = Arrangement.spacedBy(if (workshop) 4.dp else 10.dp)
@@ -409,6 +431,18 @@ internal fun OnlineCatalogScreen(
 
 }
 
+private fun LazyGridLayoutInfo.hasRoomToHideBars(minimumRowHeightPx: Int, expansionPx: Int): Boolean {
+    val lastMeasuredIndex = visibleItemsInfo.maxOfOrNull { it.index } ?: return false
+    return catalogHasSpaceToHideBars(
+        measuredBottomPx = visibleItemsInfo.maxOf { it.offset.y + it.size.height },
+        viewportEndPx = viewportEndOffset,
+        unseenItems = totalItemsCount - lastMeasuredIndex - 1,
+        columns = maxSpan,
+        minimumRowHeightPx = minimumRowHeightPx,
+        expansionPx = expansionPx
+    )
+}
+
 @Composable
 private fun OnlineCatalogCategoryFilters(
     categories: List<Category>,
@@ -515,13 +549,15 @@ private fun OnlineProductCard(
         color = colors.surface,
         border = BorderStroke(1.dp, colors.outline)
     ) {
-        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(if (workshop) 6.dp else 5.dp)) {
+        Column(Modifier.padding(catalogCardPadding), verticalArrangement = Arrangement.spacedBy(if (workshop) 6.dp else 5.dp)) {
             if (workshop) OnlineStockQuantity(product.stock, isReference, Modifier.fillMaxWidth())
             Box {
                 OnlineProductPhoto(
                     vm,
                     product.displayPhotoUrl,
-                    Modifier.fillMaxWidth().then(if (workshop) Modifier.aspectRatio(4f / 3f) else Modifier.height(92.dp)),
+                    Modifier.fillMaxWidth().then(
+                        if (workshop) Modifier.aspectRatio(4f / 3f) else Modifier.height(customerCatalogPhotoHeight)
+                    ),
                     referenceDrawable = referenceCatalogImage(product.id)
                 )
                 if (!isReference) {

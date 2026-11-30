@@ -1,5 +1,19 @@
 package com.example.edmotor.online
 
+internal fun catalogHasSpaceToHideBars(
+    measuredBottomPx: Int,
+    viewportEndPx: Int,
+    unseenItems: Int,
+    columns: Int,
+    minimumRowHeightPx: Int,
+    expansionPx: Int
+): Boolean {
+    // Ignore incomplete rows and spacing to keep this a lower bound on the content beyond the viewport.
+    val unseenRows = unseenItems.coerceAtLeast(0) / columns.coerceAtLeast(1)
+    val contentEnd = measuredBottomPx.toLong() + unseenRows.toLong() * minimumRowHeightPx
+    return contentEnd > viewportEndPx.toLong() + expansionPx
+}
+
 internal class OnlineCatalogScrollMotion(
     private val travelPx: Float,
     private val flingVelocityPx: Float
