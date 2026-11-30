@@ -1,6 +1,8 @@
 package com.example.edmotor.online
 
+import android.graphics.BitmapFactory
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,13 +18,16 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -41,9 +46,9 @@ internal fun OnlineProfileCover(
     avatar: ByteArray?,
     modifier: Modifier = Modifier,
     subtitle: String? = null,
-    coverLabel: String? = null,
     birthday: Boolean = false,
     avatarContentDescription: String? = null,
+    cover: ByteArray? = null,
     content: (@Composable ColumnScope.() -> Unit)? = null
 ) {
     val colors = MaterialTheme.colorScheme
@@ -57,7 +62,7 @@ internal fun OnlineProfileCover(
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Box(Modifier.fillMaxWidth().height(174.dp), contentAlignment = Alignment.BottomCenter) {
                 ProfileCoverArtwork(
-                    coverLabel = coverLabel,
+                    cover = cover,
                     modifier = Modifier.align(Alignment.TopCenter)
                         .fillMaxWidth()
                         .height(122.dp)
@@ -112,11 +117,28 @@ internal fun OnlineProfileCover(
 }
 
 @Composable
-private fun ProfileCoverArtwork(coverLabel: String?, modifier: Modifier) {
+private fun ProfileCoverArtwork(cover: ByteArray?, modifier: Modifier) {
+    val photo = remember(cover) {
+        cover?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }
+    }
     Box(
         modifier.clipToBounds()
             .background(Brush.horizontalGradient(listOf(EdMotorHeroNavy, AzulNitroOscuro, AzulNitro)))
     ) {
+        if (photo != null) {
+            Image(
+                bitmap = photo,
+                contentDescription = "Portada del perfil",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.matchParentSize()
+            )
+            Box(
+                Modifier.matchParentSize().background(
+                    Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.22f)))
+                )
+            )
+            return@Box
+        }
         Canvas(Modifier.fillMaxSize()) {
             val ribbon = Path().apply {
                 moveTo(size.width * 0.55f, size.height)
@@ -142,15 +164,6 @@ private fun ProfileCoverArtwork(coverLabel: String?, modifier: Modifier) {
                     style = Stroke(width = if (index == 1) 1.5.dp.toPx() else 1.dp.toPx())
                 )
             }
-        }
-        coverLabel?.let {
-            Text(
-                text = it,
-                modifier = Modifier.align(Alignment.TopStart).padding(horizontal = 18.dp, vertical = 14.dp),
-                color = Color.White,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold
-            )
         }
     }
 }

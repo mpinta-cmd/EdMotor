@@ -63,11 +63,20 @@ internal fun OnlineWorkshopProfilePane(
     isWorkshop: Boolean,
     onRetry: () -> Unit,
     onLoadMap: (String) -> Unit,
-    onSave: (String?, String?, String?, Boolean) -> Unit
+    onSave: (String?, String?, String?, Boolean) -> Unit,
+    ownerProfile: OnlineAccountProfileState? = null
 ) {
     val context = LocalContext.current
     var editorOpen by rememberSaveable { mutableStateOf(false) }
     val details = profile.data
+    val ownerName = details?.displayName?.takeIf { it.isNotBlank() }
+    val personalOwnerProfile = ownerProfile.takeIf { isWorkshop }
+    val avatar = if (personalOwnerProfile != null) personalOwnerProfile.avatar else {
+        profile.avatar.takeIf { details?.showAvatar == true && details.avatarVersion != null }
+    }
+    val cover = if (personalOwnerProfile != null) personalOwnerProfile.cover else {
+        profile.cover.takeIf { details?.showAvatar == true && details.coverVersion != null }
+    }
 
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(
@@ -75,13 +84,20 @@ internal fun OnlineWorkshopProfilePane(
                 .padding(horizontal = 16.dp, vertical = 18.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            WorkshopHero(
-                details = details,
-                avatar = profile.avatar.takeIf { details?.showAvatar == true && details.avatarVersion != null },
-                openEditor = if (isWorkshop && details != null) {
-                    { editorOpen = true }
-                } else null
+            OnlineProfileCover(
+                displayName = ownerName ?: "EdMotor",
+                avatar = avatar,
+                cover = cover,
+                subtitle = "Dueño del taller".takeIf { ownerName != null },
+                avatarContentDescription = "Foto del dueño del taller"
             )
+
+            if (isWorkshop && details != null) {
+                OutlinedButton(onClick = { editorOpen = true }, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Outlined.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Text("Editar ficha del taller", modifier = Modifier.padding(start = 8.dp))
+                }
+            }
 
             if (profile.loading || profile.saving) {
                 LinearProgressIndicator(
@@ -120,25 +136,6 @@ internal fun OnlineWorkshopProfilePane(
 
     if (isWorkshop && editorOpen && details != null) {
         WorkshopProfileEditor(profile, details, onSave) { editorOpen = false }
-    }
-}
-
-@Composable
-private fun WorkshopHero(details: OnlineWorkshopProfile?, avatar: ByteArray?, openEditor: (() -> Unit)?) {
-    val ownerName = details?.displayName?.takeIf { it.isNotBlank() }
-    OnlineProfileCover(
-        displayName = ownerName ?: "EdMotor",
-        avatar = avatar,
-        coverLabel = "EdMotor Automotriz",
-        subtitle = "Dueño del taller".takeIf { ownerName != null },
-        avatarContentDescription = "Foto del dueño del taller".takeIf { avatar != null }
-    ) {
-        if (openEditor != null) {
-            OutlinedButton(onClick = openEditor, modifier = Modifier.fillMaxWidth()) {
-                Icon(Icons.Outlined.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
-                Text("Editar ficha del taller", modifier = Modifier.padding(start = 8.dp))
-            }
-        }
     }
 }
 
@@ -303,9 +300,9 @@ private fun WorkshopProfileEditor(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text("Mostrar mi foto de Perfil", style = MaterialTheme.typography.titleSmall)
+                        Text("Compartir foto y portada del perfil", style = MaterialTheme.typography.titleSmall)
                         Text(
-                            "Si la activas, los clientes que inicien sesión podrán ver tu foto en EdMotor.",
+                            "Los clientes que inicien sesión podrán ver tu foto y tu portada en EdMotor.",
                             style = MaterialTheme.typography.bodySmall
                         )
                     }
@@ -313,7 +310,7 @@ private fun WorkshopProfileEditor(
                         checked = showAvatar,
                         onCheckedChange = { showAvatar = it },
                         enabled = available,
-                        modifier = Modifier.semantics { contentDescription = "Mostrar mi foto de Perfil" }
+                        modifier = Modifier.semantics { contentDescription = "Compartir foto y portada del perfil" }
                     )
                 }
             }

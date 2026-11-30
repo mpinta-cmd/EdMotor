@@ -11,20 +11,23 @@ from psycopg.errors import CheckViolation
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
 
-from .auth import Db, User, require_user
+from .auth import Db, User, require_owner, require_user
 from .images import reencode_photo
 from .phones import DUPLICATE_PHONE_MESSAGE, PhoneInput, normalize_phone
 
 router = APIRouter(prefix="/profile", tags=["perfil"])
 Actor = Annotated[User, Depends(require_user)]
+Owner = Annotated[User, Depends(require_owner)]
 
 BOGOTA = ZoneInfo("America/Bogota")
 JPEG = "image/jpeg"
 MAX_AVATAR_BYTES = 1024 * 1024
 MAX_AVATAR_PIXELS = 20_000_000
 MAX_AVATAR_SIDE = 512
+MAX_COVER_SIDE = 1280
 PROFILE_FIELDS = (
-    'phone, alternate_phone AS "alternatePhone", birth_date AS "birthDate", avatar_version AS "avatarVersion"'
+    'phone, alternate_phone AS "alternatePhone", birth_date AS "birthDate", '
+    'avatar_version AS "avatarVersion", cover_version AS "coverVersion"'
 )
 
 
@@ -41,6 +44,7 @@ class ProfileResponse(BaseModel):
     alternatePhone: str | None = None
     birthDate: date | None = None
     avatarVersion: UUID | None = None
+    coverVersion: UUID | None = None
 
 
 def _birth_date(value: str | None) -> date | None:
@@ -103,31 +107,40 @@ def read_avatar(db: Db, user: Actor) -> Response:
 
 @router.put("/avatar")
 async def upload_avatar(request: Request, db: Db, user: Actor) -> ProfileResponse:
+    data = await _read_photo_upload(request, "foto de perfil")
+    return await run_in_threadpool(_save_avatar, db, user["id"], data)
+
+
+async def _read_photo_upload(request: Request, label: str) -> bytearray:
     if request.headers.get("content-type", "").split(";", 1)[0].strip().lower() != JPEG:
         raise HTTPException(415, "Elige una foto en formato JPEG.")
 
     data = bytearray()
     async for chunk in request.stream():
         if len(data) + len(chunk) > MAX_AVATAR_BYTES:
-            raise HTTPException(413, "La foto de perfil debe pesar como máximo 1 MB.")
+            raise HTTPException(413, f"La {label} debe pesar como máximo 1 MB.")
         data.extend(chunk)
-    return await run_in_threadpool(_save_avatar, db, user["id"], data)
+    return data
 
 
-def _save_avatar(db: Db, user_id: int, data: bytearray) -> ProfileResponse:
-    too_large = "La foto de perfil supera los 20 megapíxeles."
+def _normalize_photo(data: bytearray, max_side: int, label: str) -> bytes:
+    too_large = f"La {label} supera los 20 megapíxeles."
     try:
         with Image.open(BytesIO(data), formats=["JPEG"]) as image:
             if image.width * image.height > MAX_AVATAR_PIXELS:
                 raise HTTPException(413, too_large)
-            photo = reencode_photo(image, max_side=MAX_AVATAR_SIDE, file_format="JPEG", quality=88)
+            photo = reencode_photo(image, max_side=max_side, file_format="JPEG", quality=88)
     except Image.DecompressionBombError as error:
         raise HTTPException(413, too_large) from error
     except (UnidentifiedImageError, OSError, ValueError, SyntaxError) as error:
         raise HTTPException(415, "Elige una foto JPEG válida.") from error
     if len(photo) > MAX_AVATAR_BYTES:
-        raise HTTPException(413, "La foto de perfil debe pesar como máximo 1 MB.")
+        raise HTTPException(413, f"La {label} debe pesar como máximo 1 MB.")
+    return photo
 
+
+def _save_avatar(db: Db, user_id: int, data: bytearray) -> ProfileResponse:
+    photo = _normalize_photo(data, MAX_AVATAR_SIDE, "foto de perfil")
     profile = db.execute(
         f"""INSERT INTO user_profiles (user_id, avatar_version, avatar_data)
             VALUES (%s, %s, %s)
@@ -145,5 +158,45 @@ def delete_avatar(db: Db, user: Actor) -> ProfileResponse:
         f"""UPDATE user_profiles SET avatar_version = NULL, avatar_data = NULL WHERE user_id = %s
             RETURNING {PROFILE_FIELDS}""",
         (user["id"],),
+    ).fetchone()
+    return ProfileResponse(**profile) if profile is not None else ProfileResponse()
+
+
+@router.get("/cover", response_class=Response)
+def read_cover(db: Db, owner: Owner) -> Response:
+    profile = db.execute(
+        "SELECT cover_data FROM user_profiles WHERE user_id = %s AND cover_data IS NOT NULL",
+        (owner["id"],),
+    ).fetchone()
+    if profile is None:
+        raise HTTPException(404, "Tu perfil aún no tiene portada.")
+    return Response(profile["cover_data"], media_type=JPEG, headers={"X-Content-Type-Options": "nosniff"})
+
+
+@router.put("/cover")
+async def upload_cover(request: Request, db: Db, owner: Owner) -> ProfileResponse:
+    data = await _read_photo_upload(request, "portada")
+    return await run_in_threadpool(_save_cover, db, owner["id"], data)
+
+
+def _save_cover(db: Db, owner_id: int, data: bytearray) -> ProfileResponse:
+    photo = _normalize_photo(data, MAX_COVER_SIDE, "portada")
+    profile = db.execute(
+        f"""INSERT INTO user_profiles (user_id, cover_version, cover_data)
+            VALUES (%s, %s, %s)
+            ON CONFLICT (user_id) DO UPDATE SET
+                cover_version = EXCLUDED.cover_version, cover_data = EXCLUDED.cover_data
+            RETURNING {PROFILE_FIELDS}""",
+        (owner_id, uuid4(), photo),
+    ).fetchone()
+    return ProfileResponse(**profile)
+
+
+@router.delete("/cover")
+def delete_cover(db: Db, owner: Owner) -> ProfileResponse:
+    profile = db.execute(
+        f"""UPDATE user_profiles SET cover_version = NULL, cover_data = NULL WHERE user_id = %s
+            RETURNING {PROFILE_FIELDS}""",
+        (owner["id"],),
     ).fetchone()
     return ProfileResponse(**profile) if profile is not None else ProfileResponse()

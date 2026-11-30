@@ -29,6 +29,7 @@ import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Phone
 import androidx.compose.material.icons.outlined.PhotoCamera
+import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.ShoppingBag
 import androidx.compose.material3.Button
@@ -101,7 +102,9 @@ internal fun OnlineAccountProfileScreen(
     onRetry: () -> Unit,
     onGarage: (() -> Unit)? = null,
     onOrders: (() -> Unit)? = null,
-    onRefresh: (() -> Unit)? = null
+    onRefresh: (() -> Unit)? = null,
+    onChooseCover: (() -> Unit)? = null,
+    onRemoveCover: (() -> Unit)? = null
 ) {
     Box(Modifier.fillMaxSize().imePadding(), contentAlignment = Alignment.TopCenter) {
         Column(
@@ -114,7 +117,7 @@ internal fun OnlineAccountProfileScreen(
                 return@Column
             }
 
-            AccountProfileHero(user, profile, birthdayGreeting, onChoosePhoto, onRemovePhoto)
+            AccountProfileHero(user, profile, birthdayGreeting, onChoosePhoto, onRemovePhoto, onChooseCover, onRemoveCover)
 
             if (profile.loading || profile.saving) {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -128,7 +131,10 @@ internal fun OnlineAccountProfileScreen(
                 ) {
                     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
                         Text(error, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-                        if (profile.data == null || (profile.data.avatarVersion != null && profile.avatar == null)) {
+                        if (profile.data == null ||
+                            (profile.data.avatarVersion != null && profile.avatar == null) ||
+                            (profile.data.coverVersion != null && profile.cover == null)
+                        ) {
                             TextButton(onClick = onRetry, enabled = !profile.loading) { Text("Reintentar") }
                         }
                     }
@@ -200,15 +206,19 @@ private fun AccountProfileHero(
     profile: OnlineAccountProfileState,
     birthdayGreeting: Boolean,
     onChoosePhoto: () -> Unit,
-    onRemovePhoto: () -> Unit
+    onRemovePhoto: () -> Unit,
+    onChooseCover: (() -> Unit)?,
+    onRemoveCover: (() -> Unit)?
 ) {
     val colors = MaterialTheme.colorScheme
+    val isWorkshop = user.role == UserRole.WORKSHOP.name
     OnlineProfileCover(
         displayName = user.displayName,
         avatar = profile.avatar,
-        subtitle = if (user.role == UserRole.WORKSHOP.name) "Dueño del taller" else "Cliente",
+        subtitle = if (isWorkshop) "Dueño del taller" else "Cliente",
         birthday = birthdayGreeting,
-        avatarContentDescription = "Foto de perfil"
+        avatarContentDescription = "Foto de perfil",
+        cover = profile.cover.takeIf { isWorkshop }
     ) {
         if (birthdayGreeting) {
             Surface(
@@ -233,6 +243,24 @@ private fun AccountProfileHero(
         }
         if (profile.data?.avatarVersion != null) {
             TextButton(onClick = onRemovePhoto, enabled = !profile.saving) { Text("Quitar foto") }
+        }
+        if (isWorkshop && onChooseCover != null) {
+            OutlinedButton(onClick = onChooseCover, enabled = profile.data != null && !profile.saving) {
+                Icon(Icons.Outlined.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
+                Text(
+                    if (profile.data?.coverVersion == null) "Elegir portada" else "Cambiar portada",
+                    Modifier.padding(start = 8.dp)
+                )
+            }
+            if (profile.data?.coverVersion != null && onRemoveCover != null) {
+                TextButton(onClick = onRemoveCover, enabled = !profile.saving) { Text("Quitar portada") }
+            }
+            Text(
+                "Puedes compartir tu foto y tu portada desde la ficha de EdMotor.",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant,
+                textAlign = TextAlign.Center
+            )
         }
     }
 }

@@ -29,6 +29,7 @@ class WorkshopProfileResponse(BaseModel):
     address: str | None = None
     showAvatar: bool = False
     avatarVersion: UUID | None = None
+    coverVersion: UUID | None = None
 
 
 def _read_profile(db: Db) -> WorkshopProfileResponse:
@@ -36,7 +37,8 @@ def _read_profile(db: Db) -> WorkshopProfileResponse:
         """
         SELECT u.display_name AS "displayName", w.phone, w.about, w.address,
             COALESCE(w.show_avatar, false) AS "showAvatar",
-            CASE WHEN w.show_avatar THEN p.avatar_version END AS "avatarVersion"
+            CASE WHEN w.show_avatar THEN p.avatar_version END AS "avatarVersion",
+            CASE WHEN w.show_avatar THEN p.cover_version END AS "coverVersion"
         FROM users u
         LEFT JOIN workshop_profiles w ON w.owner_id = u.id
         LEFT JOIN user_profiles p ON p.user_id = u.id
@@ -83,6 +85,23 @@ def read_workshop_avatar(db: Db, _user: Actor) -> Response:
     if photo is None:
         raise HTTPException(404, "El taller todavía no ha publicado una foto de perfil.")
     return Response(photo["avatar_data"], media_type="image/jpeg", headers={"X-Content-Type-Options": "nosniff"})
+
+
+@router.get("/cover", response_class=Response)
+def read_workshop_cover(db: Db, _user: Actor) -> Response:
+    photo = db.execute(
+        """
+        SELECT p.cover_data
+        FROM users u
+        JOIN workshop_profiles w ON w.owner_id = u.id
+        JOIN user_profiles p ON p.user_id = u.id
+        WHERE u.role = %s AND w.show_avatar AND p.cover_data IS NOT NULL
+        """,
+        (WORKSHOP,),
+    ).fetchone()
+    if photo is None:
+        raise HTTPException(404, "El taller todavía no ha publicado una portada.")
+    return Response(photo["cover_data"], media_type="image/jpeg", headers={"X-Content-Type-Options": "nosniff"})
 
 
 @router.get("/map", response_class=Response)

@@ -3,10 +3,11 @@ package com.example.edmotor.online
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
@@ -31,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.edmotor.model.AppointmentStatus
 import com.example.edmotor.ui.components.EdMotorBottomSheet
@@ -82,8 +84,13 @@ internal fun AppointmentCustomerProfileSheet(
         title = { Text("Perfil del cliente") },
         icon = { Icon(Icons.Outlined.AccountCircle, contentDescription = null, modifier = Modifier.size(22.dp)) },
         onDismissRequest = onClose,
+        centerContent = true,
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
                 OnlineProfileCover(
                     displayName = profile?.displayName?.takeIf(String::isNotBlank) ?: appointment.clientName,
                     avatar = profile?.avatar,
@@ -92,17 +99,21 @@ internal fun AppointmentCustomerProfileSheet(
                 if (loading) {
                     LinearProgressIndicator(Modifier.fillMaxWidth().semantics { contentDescription = "Cargando perfil" })
                 } else if (profileLoadFailed || profile?.photoUnavailable == true) {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
                         Text(
                             if (profileLoadFailed) "No pudimos cargar el perfil del cliente."
                             else "No pudimos cargar la foto de perfil.",
-                            style = MaterialTheme.typography.bodySmall
+                            style = MaterialTheme.typography.bodySmall,
+                            textAlign = TextAlign.Center
                         )
                         TextButton(onClick = { loadAttempt++ }) { Text("Reintentar") }
                     }
                 }
                 if (phones.isEmpty()) {
-                    Text("El cliente no dejó un teléfono para esta cita.")
+                    Text("El cliente no dejó un teléfono para esta cita.", textAlign = TextAlign.Center)
                 }
                 phones.forEach { (label, number) ->
                     CustomerContactPhone(
@@ -115,7 +126,7 @@ internal fun AppointmentCustomerProfileSheet(
                 CustomerAppointmentSummary(appointment)
             }
         },
-        confirmButton = { TextButton(onClick = onClose) { Text("Cerrar") } },
+        confirmButton = { TextButton(onClick = onClose, modifier = Modifier.widthIn(min = 96.dp)) { Text("Cerrar") } },
         errorMessage = launchError
     )
 }
@@ -128,13 +139,33 @@ private fun CustomerContactPhone(label: String, number: String, onMessage: () ->
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         contentColor = MaterialTheme.colorScheme.onSurface
     ) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(label, style = MaterialTheme.typography.labelLarge)
-            Text(number, style = MaterialTheme.typography.titleMedium)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                OutlinedButton(onClick = onMessage) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Text(
+                label,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
+            )
+            Text(number, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+            FlowRow(
+                modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onMessage,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                ) {
                     Icon(Icons.Outlined.ChatBubbleOutline, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Text("Mandar mensaje de WhatsApp", modifier = Modifier.padding(start = 6.dp))
+                    Text(
+                        "Mandar mensaje de WhatsApp",
+                        modifier = Modifier.padding(start = 6.dp),
+                        textAlign = TextAlign.Center
+                    )
                 }
                 TextButton(onClick = onCall) {
                     Icon(Icons.Outlined.Phone, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -165,17 +196,20 @@ private fun CustomerAppointmentSummary(appointment: OnlineAppointment) {
         color = MaterialTheme.colorScheme.surfaceContainer,
         contentColor = MaterialTheme.colorScheme.onSurface
     ) {
-        Row(
-            Modifier.padding(12.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Icon(Icons.Outlined.DirectionsCar, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(vehicle, style = MaterialTheme.typography.titleSmall)
-                Text(appointment.serviceType)
-                Text(listOfNotNull(date, status).joinToString(" · "), style = MaterialTheme.typography.bodySmall)
-            }
+            Text(vehicle, style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center)
+            Text(appointment.serviceType, textAlign = TextAlign.Center)
+            Text(
+                listOfNotNull(date, status).joinToString(" · "),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
+            )
         }
     }
 }

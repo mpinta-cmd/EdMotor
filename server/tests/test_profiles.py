@@ -23,11 +23,13 @@ from edmotor import workshop_maps
 AUTH = "/api/v1/auth"
 PROFILE = "/api/v1/profile"
 AVATAR = f"{PROFILE}/avatar"
+COVER = f"{PROFILE}/cover"
 APPOINTMENTS = "/api/v1/appointments"
 WORKSHOP_PROFILE = "/api/v1/workshop-profile"
 WORKSHOP_AVATAR = f"{WORKSHOP_PROFILE}/avatar"
+WORKSHOP_COVER = f"{WORKSHOP_PROFILE}/cover"
 WORKSHOP_MAP = f"{WORKSHOP_PROFILE}/map"
-EMPTY_PROFILE = {"phone": None, "alternatePhone": None, "birthDate": None, "avatarVersion": None}
+EMPTY_PROFILE = {"phone": None, "alternatePhone": None, "birthDate": None, "avatarVersion": None, "coverVersion": None}
 PROFILE_MIGRATION = "012_user_profiles.sql"
 
 
@@ -150,7 +152,7 @@ def test_avatar_is_private_and_photo_operations_preserve_profile_fields(accounts
     assert upload.status_code == 200
     version = upload.json()["avatarVersion"]
     assert UUID(version)
-    assert upload.json() == {**original, "avatarVersion": version}
+    assert upload.json() == {**EMPTY_PROFILE, **original, "avatarVersion": version}
     assert api.get(PROFILE, headers=customer).json() == upload.json()
     downloaded = api.get(AVATAR, headers=customer)
     assert downloaded.status_code == 200
@@ -171,7 +173,7 @@ def test_avatar_is_private_and_photo_operations_preserve_profile_fields(accounts
     assert api.get(AVATAR, headers=customer).content == downloaded.content
 
     revised = {"phone": "+573135551234", "birthDate": None}
-    updated = {**revised, "alternatePhone": original["alternatePhone"]}
+    updated = {**EMPTY_PROFILE, **revised, "alternatePhone": original["alternatePhone"]}
     assert api.put(PROFILE, headers=customer, json=revised).json() == {**updated, "avatarVersion": version}
     owner_photo = api.put(AVATAR, headers={**owner, **content}, content=jpeg)
     assert owner_photo.status_code == 200
@@ -362,7 +364,7 @@ def test_workshop_profile_exposes_only_owner_configured_business_details(account
 
     initial = {
         "displayName": "EdMotor", "phone": None, "about": None, "address": None,
-        "showAvatar": False, "avatarVersion": None,
+        "showAvatar": False, "avatarVersion": None, "coverVersion": None,
     }
     assert api.get(WORKSHOP_PROFILE, headers=customer).json() == initial
     public_details = {
@@ -390,7 +392,7 @@ def test_workshop_profile_exposes_only_owner_configured_business_details(account
     cleared = api.put(WORKSHOP_PROFILE, headers=owner, json={"phone": None, "about": "  ", "address": None})
     assert cleared.status_code == 200
     assert api.get(WORKSHOP_PROFILE, headers=customer).json() == cleared.json() == initial
-    assert api.get(PROFILE, headers=owner).json() == {**private_details, "avatarVersion": None}
+    assert api.get(PROFILE, headers=owner).json() == {**EMPTY_PROFILE, **private_details}
 
 
 def test_workshop_avatar_is_shared_only_by_owner_choice(accounts):
@@ -422,6 +424,70 @@ def test_workshop_avatar_is_shared_only_by_owner_choice(accounts):
     assert api.put(WORKSHOP_PROFILE, headers=owner, json={"showAvatar": False}).status_code == 200
     assert api.get(WORKSHOP_AVATAR, headers=customer).status_code == 404
     assert api.get(AVATAR, headers=owner).content == photo.content
+
+
+def test_workshop_cover_is_the_owners_profile_cover_and_respects_photo_sharing(accounts):
+    api, owner, customer, other = accounts
+    content_type = {"Content-Type": "image/jpeg"}
+    private_fields = {"phone": "3105550111", "alternatePhone": "3015550112", "birthDate": "1990-05-07"}
+    assert api.put(PROFILE, headers=owner, json=private_fields).status_code == 200
+
+    with Image.new("RGB", (1600, 640), "navy") as image, BytesIO() as source:
+        metadata = Image.Exif()
+        metadata[270] = "Metadata privada de prueba"
+        image.save(source, format="JPEG", exif=metadata, comment=b"metadata privada")
+        jpeg = source.getvalue()
+
+    for method in ("GET", "PUT", "DELETE"):
+        anonymous = api.request(method, COVER, headers=content_type, content=jpeg)
+        assert anonymous.status_code == 401
+        assert anonymous.headers["cache-control"] == "no-store"
+        assert api.request(method, COVER, headers={**customer, **content_type}, content=jpeg).status_code == 403
+    assert api.get(WORKSHOP_COVER).status_code == 401
+    assert api.get(COVER, headers=owner).status_code == 404
+
+    avatar = api.put(AVATAR, headers={**owner, **content_type}, content=jpeg).json()["avatarVersion"]
+    saved = api.put(COVER, headers={**owner, **content_type}, content=jpeg)
+    assert saved.status_code == 200
+    cover = saved.json()["coverVersion"]
+    assert UUID(cover)
+    expected = {**private_fields, "avatarVersion": avatar, "coverVersion": cover}
+    assert saved.json() == api.get(PROFILE, headers=owner).json() == expected
+    assert api.get(PROFILE, headers=customer).json()["coverVersion"] is None
+    assert api.get(WORKSHOP_PROFILE, headers=customer).json()["coverVersion"] is None
+    assert api.get(WORKSHOP_COVER, headers=customer).status_code == 404
+
+    owner_cover = api.get(COVER, headers=owner)
+    assert owner_cover.status_code == 200
+    assert owner_cover.headers["content-type"] == "image/jpeg"
+    assert owner_cover.headers["cache-control"] == "no-store"
+    assert owner_cover.headers["x-content-type-options"] == "nosniff"
+    with Image.open(BytesIO(owner_cover.content)) as normalized:
+        assert normalized.size == (1280, 512)
+        assert not normalized.getexif()
+        assert "comment" not in normalized.info
+
+    enabled = api.put(WORKSHOP_PROFILE, headers=owner, json={"showAvatar": True})
+    assert enabled.json()["coverVersion"] == cover
+    shared = api.get(WORKSHOP_COVER, headers=other)
+    assert shared.status_code == 200
+    assert shared.headers["cache-control"] == "no-store"
+    assert shared.content == owner_cover.content
+    assert api.get(WORKSHOP_AVATAR, headers=other).content != shared.content
+
+    assert api.put(COVER, headers={**owner, **content_type}, content=b"invalid jpeg").status_code == 415
+    oversized = api.put(COVER, headers={**owner, **content_type}, content=b"x" * (MAX_AVATAR_BYTES + 1))
+    assert oversized.status_code == 413
+    assert api.get(PROFILE, headers=owner).json() == expected
+    assert api.put(WORKSHOP_PROFILE, headers=owner, json={"showAvatar": False}).status_code == 200
+    assert api.get(WORKSHOP_COVER, headers=other).status_code == 404
+    assert api.get(COVER, headers=owner).content == owner_cover.content
+
+    removed = {**expected, "coverVersion": None}
+    assert api.delete(COVER, headers=owner).json() == removed
+    assert api.delete(COVER, headers=owner).json() == removed
+    assert api.get(COVER, headers=owner).status_code == 404
+    assert api.get(AVATAR, headers=owner).status_code == 200
 
 
 def test_workshop_map_uses_only_the_current_address_and_revalidates_tiles(accounts, monkeypatch):

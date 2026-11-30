@@ -35,6 +35,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
@@ -51,7 +52,8 @@ internal fun EdMotorBottomSheet(
     dismissEnabled: Boolean = true,
     scrollBody: Boolean = true,
     bodyHorizontalPadding: Dp = 22.dp,
-    errorMessage: String? = null
+    errorMessage: String? = null,
+    centerContent: Boolean = false
 ) {
     val canDismiss by rememberUpdatedState(dismissEnabled)
     val sheetState = rememberModalBottomSheetState(
@@ -83,7 +85,10 @@ internal fun EdMotorBottomSheet(
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 22.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.spacedBy(
+                        12.dp,
+                        if (centerContent) Alignment.CenterHorizontally else Alignment.Start
+                    )
                 ) {
                     if (icon != null) {
                         Surface(
@@ -95,8 +100,14 @@ internal fun EdMotorBottomSheet(
                         }
                     }
                     if (title != null) {
-                        Box(Modifier.weight(1f).semantics { heading() }) {
-                            ProvideTextStyle(MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold)) {
+                        val titleModifier = if (centerContent) Modifier else Modifier.weight(1f)
+                        Box(titleModifier.semantics { heading() }) {
+                            ProvideTextStyle(
+                                MaterialTheme.typography.titleLarge.copy(
+                                    fontWeight = FontWeight.SemiBold,
+                                    textAlign = if (centerContent) TextAlign.Center else TextAlign.Unspecified
+                                )
+                            ) {
                                 title()
                             }
                         }
@@ -125,12 +136,16 @@ internal fun EdMotorBottomSheet(
                             text = errorMessage,
                             modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
                             color = colors.error,
-                            style = MaterialTheme.typography.bodySmall
+                            style = MaterialTheme.typography.bodySmall,
+                            textAlign = if (centerContent) TextAlign.Center else TextAlign.Unspecified
                         )
                     }
                     FlowRow(
                         Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                        horizontalArrangement = Arrangement.spacedBy(
+                            8.dp,
+                            if (centerContent) Alignment.CenterHorizontally else Alignment.End
+                        ),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         dismissButton?.invoke()

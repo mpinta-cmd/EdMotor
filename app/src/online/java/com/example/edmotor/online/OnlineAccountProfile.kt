@@ -16,7 +16,8 @@ internal data class OnlineAccountProfile(
     val phone: String?,
     val birthDate: String?,
     val avatarVersion: String?,
-    val alternatePhone: String? = null
+    val alternatePhone: String? = null,
+    val coverVersion: String? = null
 )
 
 internal data class OnlineAccountProfileDetails(
@@ -30,7 +31,8 @@ internal data class OnlineAccountProfileState(
     val avatar: ByteArray? = null,
     val loading: Boolean = false,
     val saving: Boolean = false,
-    val error: String? = null
+    val error: String? = null,
+    val cover: ByteArray? = null
 )
 
 internal data class OnlineAppointmentCustomerProfile(
@@ -42,18 +44,25 @@ internal data class OnlineAppointmentCustomerProfile(
 
 internal const val MAX_ACCOUNT_AVATAR_BYTES = 1024 * 1024
 private const val ACCOUNT_AVATAR_SIDE = 512
+private const val ACCOUNT_COVER_SIDE = 1280
 
-internal fun readAccountAvatar(resolver: ContentResolver, uri: Uri): ByteArray {
+internal fun readAccountAvatar(resolver: ContentResolver, uri: Uri): ByteArray =
+    readProfilePhoto(resolver, uri, ACCOUNT_AVATAR_SIDE, 88)
+
+internal fun readAccountCover(resolver: ContentResolver, uri: Uri): ByteArray =
+    readProfilePhoto(resolver, uri, ACCOUNT_COVER_SIDE, 82)
+
+private fun readProfilePhoto(resolver: ContentResolver, uri: Uri, maxSide: Int, quality: Int): ByteArray {
     if (uri.scheme != ContentResolver.SCHEME_CONTENT) throw OnlineInputError("Elige una foto del teléfono.")
     val bitmap = try {
         if (Build.VERSION.SDK_INT >= 28) {
             ImageDecoder.decodeBitmap(ImageDecoder.createSource(resolver, uri)) { decoder, info, _ ->
                 decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-                val (width, height) = avatarSize(info.size.width, info.size.height)
+                val (width, height) = profilePhotoSize(info.size.width, info.size.height, maxSide)
                 decoder.setTargetSize(width, height)
             }
         } else {
-            decodeLegacyAvatar(resolver, uri)
+            decodeLegacyProfilePhoto(resolver, uri, maxSide)
         }
     } catch (_: IOException) {
         null
@@ -65,7 +74,7 @@ internal fun readAccountAvatar(resolver: ContentResolver, uri: Uri): ByteArray {
 
     return try {
         val output = ByteArrayOutputStream()
-        if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 88, output) ||
+        if (!bitmap.compress(Bitmap.CompressFormat.JPEG, quality, output) ||
             output.size() == 0 || output.size() > MAX_ACCOUNT_AVATAR_BYTES
         ) throw OnlineInputError("No pudimos preparar esa foto. Elige otra imagen.")
         output.toByteArray()
@@ -74,17 +83,17 @@ internal fun readAccountAvatar(resolver: ContentResolver, uri: Uri): ByteArray {
     }
 }
 
-private fun avatarSize(width: Int, height: Int): Pair<Int, Int> {
-    val scale = minOf(1f, ACCOUNT_AVATAR_SIDE.toFloat() / maxOf(width, height))
+private fun profilePhotoSize(width: Int, height: Int, maxSide: Int): Pair<Int, Int> {
+    val scale = minOf(1f, maxSide.toFloat() / maxOf(width, height))
     return (width * scale).roundToInt().coerceAtLeast(1) to
         (height * scale).roundToInt().coerceAtLeast(1)
 }
 
-private fun decodeLegacyAvatar(resolver: ContentResolver, uri: Uri): Bitmap? {
+private fun decodeLegacyProfilePhoto(resolver: ContentResolver, uri: Uri, maxSide: Int): Bitmap? {
     val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
     if (options.outWidth <= 0 || options.outHeight <= 0) return null
-    options.inSampleSize = Integer.highestOneBit(maxOf(options.outWidth, options.outHeight) / ACCOUNT_AVATAR_SIDE)
+    options.inSampleSize = Integer.highestOneBit(maxOf(options.outWidth, options.outHeight) / maxSide)
         .coerceAtLeast(1)
     options.inJustDecodeBounds = false
     val orientation = resolver.openInputStream(uri)?.use {
@@ -95,7 +104,7 @@ private fun decodeLegacyAvatar(resolver: ContentResolver, uri: Uri): Bitmap? {
         }
     }
     val decoded = resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) } ?: return null
-    val (width, height) = avatarSize(decoded.width, decoded.height)
+    val (width, height) = profilePhotoSize(decoded.width, decoded.height, maxSide)
     val matrix = Matrix().apply {
         setScale(width.toFloat() / decoded.width, height.toFloat() / decoded.height)
         when (orientation) {

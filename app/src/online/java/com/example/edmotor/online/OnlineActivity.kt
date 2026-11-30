@@ -188,10 +188,22 @@ private fun OnlineWorkspace(
     var postponedRatings by rememberSaveable(screenSessionVersion) { mutableStateOf(arrayListOf<String>()) }
     var shownRatingKey by rememberSaveable(screenSessionVersion) { mutableStateOf<String?>(null) }
     var photoPickerUserId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var pickingCover by rememberSaveable { mutableStateOf(false) }
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null && user != null && photoPickerUserId == user.id) vm.uploadAccountAvatar(uri)
+        if (uri != null && user != null && photoPickerUserId == user.id) {
+            if (pickingCover) vm.uploadAccountCover(uri) else vm.uploadAccountAvatar(uri)
+        }
         photoPickerUserId = null
+        pickingCover = false
     }
+
+    fun pickProfilePhoto(cover: Boolean) {
+        val account = user ?: return
+        photoPickerUserId = account.id
+        pickingCover = cover
+        photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+    }
+
     val snackbars = remember { SnackbarHostState() }
     val screenState = key(screenSessionVersion) { rememberSaveableStateHolder() }
     val cartCount = state.cart.values.sumOf { it.toLong() }
@@ -537,12 +549,7 @@ private fun OnlineWorkspace(
                                 onSignIn = { openAccess(AccessEntry.PROFILE) },
                                 onRegister = { openAccess(AccessEntry.PROFILE_REGISTER) },
                                 onSaveDetails = vm::saveAccountProfile,
-                                onChoosePhoto = {
-                                    if (user != null) {
-                                        photoPickerUserId = user.id
-                                        photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                                    }
-                                },
+                                onChoosePhoto = { pickProfilePhoto(cover = false) },
                                 onRemovePhoto = vm::removeAccountAvatar,
                                 onNotifications = { notificationSettings = true },
                                 onInventoryProtection = inventoryAccess?.let { { it.openSettings() } },
@@ -552,7 +559,9 @@ private fun OnlineWorkspace(
                                 onRetry = vm::refreshAccountProfile,
                                 onGarage = { selectTab(Routes.PROFILE) },
                                 onOrders = if (client) ({ openRoute(Routes.ORDER_MANAGEMENT) }) else null,
-                                onRefresh = if (client && !state.busy) ({ vm.refresh(); vm.refreshAccountProfile() }) else null
+                                onRefresh = if (client && !state.busy) ({ vm.refresh(); vm.refreshAccountProfile() }) else null,
+                                onChooseCover = if (workshop) ({ pickProfilePhoto(cover = true) }) else null,
+                                onRemoveCover = if (workshop) vm::removeAccountCover else null
                             )
                         }
                         if (user == null) {
@@ -571,7 +580,8 @@ private fun OnlineWorkspace(
                                         isWorkshop = workshop,
                                         onRetry = vm::refreshWorkshopProfile,
                                         onLoadMap = vm::loadWorkshopMapPreview,
-                                        onSave = vm::saveWorkshopProfile
+                                        onSave = vm::saveWorkshopProfile,
+                                        ownerProfile = accountProfile.takeIf { workshop }
                                     )
                                 }
                             )

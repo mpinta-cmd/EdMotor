@@ -28,6 +28,7 @@ import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.ResponseBody
 import retrofit2.HttpException
 
 class OnlineViewModel(private val app: Application) : AndroidViewModel(app) {
@@ -224,6 +225,19 @@ class OnlineViewModel(private val app: Application) : AndroidViewModel(app) {
         service.removeAccountAvatar(auth)
     }
 
+    internal fun uploadAccountCover(uri: Uri) {
+        if (liveSession?.user?.role != UserRole.WORKSHOP.name) return
+        runAccountProfileRequest(saving = true) { service, auth ->
+            val bytes = withContext(Dispatchers.IO) { readAccountCover(app.contentResolver, uri) }
+            service.updateAccountCover(auth, bytes.toRequestBody("image/jpeg".toMediaType()))
+        }
+    }
+
+    internal fun removeAccountCover() {
+        if (liveSession?.user?.role != UserRole.WORKSHOP.name) return
+        runAccountProfileRequest(saving = true) { service, auth -> service.removeAccountCover(auth) }
+    }
+
     internal fun refreshWorkshopProfile() = runWorkshopProfileRequest(saving = false) { service, auth ->
         service.workshopProfile(auth)
     }
@@ -289,21 +303,22 @@ class OnlineViewModel(private val app: Application) : AndroidViewModel(app) {
                     workshopMapJob?.cancel()
                     _workshopMapPreview.value = OnlineWorkshopMapPreviewState()
                 }
-                val version = data.avatarVersion
-                val retainedAvatar = previous.avatar.takeIf { version != null && version == previous.data?.avatarVersion }
-                _workshopProfile.update { it.copy(data = data, avatar = retainedAvatar) }
-                val avatar = retainedAvatar ?: version?.let {
-                    val photo = capture {
-                        withContext(Dispatchers.IO) {
-                            service.workshopProfileAvatar(session.auth).use { it.byteStream().readWithin(MAX_ACCOUNT_AVATAR_BYTES) }
-                        }
-                    }
-                    val failure = photo.exceptionOrNull()
-                    if (failure != null && unauthorized(failure)) throw failure
-                    closeErrorResponse(failure)
-                    photo.getOrNull()
+                if (session.user.role == UserRole.WORKSHOP.name) {
+                    _workshopProfile.value = OnlineWorkshopProfileState(data)
+                    return@launch
                 }
-                if (liveSession === session) _workshopProfile.value = OnlineWorkshopProfileState(data, avatar)
+                val retainedAvatar = previous.avatar.takeIf { data.avatarVersion != null && data.avatarVersion == previous.data?.avatarVersion }
+                val retainedCover = previous.cover.takeIf { data.coverVersion != null && data.coverVersion == previous.data?.coverVersion }
+                _workshopProfile.update { it.copy(data = data, avatar = retainedAvatar, cover = retainedCover) }
+                val avatar = retainedAvatar ?: data.avatarVersion?.let {
+                    readOptionalProfilePhoto { service.workshopProfileAvatar(session.auth) }
+                }
+                val cover = retainedCover ?: data.coverVersion?.let {
+                    readOptionalProfilePhoto { service.workshopProfileCover(session.auth) }
+                }
+                if (liveSession === session) {
+                    _workshopProfile.value = OnlineWorkshopProfileState(data = data, avatar = avatar, cover = cover)
+                }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
@@ -327,6 +342,18 @@ class OnlineViewModel(private val app: Application) : AndroidViewModel(app) {
         OnlineBirthdayNotifications.update(app, project, session.user, data.birthDate)
     }
 
+    private suspend fun readOptionalProfilePhoto(load: suspend () -> ResponseBody): ByteArray? {
+        val photo = capture {
+            withContext(Dispatchers.IO) {
+                load().use { it.byteStream().readWithin(MAX_ACCOUNT_AVATAR_BYTES) }
+            }
+        }
+        val failure = photo.exceptionOrNull()
+        if (failure != null && unauthorized(failure)) throw failure
+        closeErrorResponse(failure)
+        return photo.getOrNull()
+    }
+
     private fun runAccountProfileRequest(
         saving: Boolean,
         request: suspend (OnlineService, String) -> OnlineAccountProfile
@@ -341,7 +368,8 @@ class OnlineViewModel(private val app: Application) : AndroidViewModel(app) {
                 val data = request(service, session.auth)
                 if (liveSession !== session) return@launch
                 val keptAvatar = previous.avatar.takeIf { previous.data?.avatarVersion == data.avatarVersion }
-                _accountProfile.update { it.copy(data = data, avatar = keptAvatar) }
+                val keptCover = previous.cover.takeIf { previous.data?.coverVersion == data.coverVersion }
+                _accountProfile.update { it.copy(data = data, avatar = keptAvatar, cover = keptCover) }
                 updateBirthdaySchedule()
                 val avatar = keptAvatar ?: data.avatarVersion?.let {
                     val response = service.accountAvatar(session.auth)
@@ -349,7 +377,12 @@ class OnlineViewModel(private val app: Application) : AndroidViewModel(app) {
                         response.use { it.byteStream().readWithin(MAX_ACCOUNT_AVATAR_BYTES) }
                     }
                 }
-                if (liveSession === session) _accountProfile.value = OnlineAccountProfileState(data, avatar)
+                val cover = keptCover ?: data.coverVersion?.let {
+                    readOptionalProfilePhoto { service.accountCover(session.auth) }
+                }
+                if (liveSession === session) {
+                    _accountProfile.value = OnlineAccountProfileState(data = data, avatar = avatar, cover = cover)
+                }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {

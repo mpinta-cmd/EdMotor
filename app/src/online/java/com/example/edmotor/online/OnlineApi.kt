@@ -75,6 +75,18 @@ internal interface OnlineService {
     @DELETE("profile/avatar")
     suspend fun removeAccountAvatar(@Header("Authorization") auth: String): OnlineAccountProfile
 
+    @Streaming
+    @GET("profile/cover")
+    suspend fun accountCover(@Header("Authorization") auth: String): ResponseBody
+
+    @PUT("profile/cover")
+    suspend fun updateAccountCover(
+        @Header("Authorization") auth: String, @Body photo: RequestBody
+    ): OnlineAccountProfile
+
+    @DELETE("profile/cover")
+    suspend fun removeAccountCover(@Header("Authorization") auth: String): OnlineAccountProfile
+
     @GET("workshop-profile")
     suspend fun workshopProfile(@Header("Authorization") auth: String): OnlineWorkshopProfile
 
@@ -86,6 +98,10 @@ internal interface OnlineService {
     @Streaming
     @GET("workshop-profile/avatar")
     suspend fun workshopProfileAvatar(@Header("Authorization") auth: String): ResponseBody
+
+    @Streaming
+    @GET("workshop-profile/cover")
+    suspend fun workshopProfileCover(@Header("Authorization") auth: String): ResponseBody
 
     @Streaming
     @GET("workshop-profile/map")
