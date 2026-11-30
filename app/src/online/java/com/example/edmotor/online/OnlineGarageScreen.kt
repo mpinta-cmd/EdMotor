@@ -153,7 +153,11 @@ internal fun OnlineGarageScreen(
 
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(Modifier.widthIn(max = 1040.dp).fillMaxSize()) {
-            GarageHeader(profileName = user.displayName, onLogout = { vm.logout() })
+            GarageHeader(
+                profileName = user.displayName,
+                onLogout = { vm.logout() },
+                title = if (isWorkshop) "Taller" else "Mi garaje"
+            )
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(minSize = 280.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)),
                 modifier = Modifier.weight(1f).fillMaxWidth(),
