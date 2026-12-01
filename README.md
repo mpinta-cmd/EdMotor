@@ -4,20 +4,20 @@ EdMotor es una aplicación Android para un taller automotriz y su catálogo de r
 
 | Referencia | Versión de entrega |
 | --- | --- |
-| Aplicación | EdMotor Automotriz **1.0.28**, código de versión **29** |
+| Aplicación | EdMotor Automotriz **1.0.29**, código de versión **30** |
 | Rama | [`edmotor-acceso-invitado`](https://github.com/mpinta-cmd/EdMotor/tree/edmotor-acceso-invitado) |
 | Paquete Android | `com.example.edmotor.online` |
 | Dispositivo mínimo | Android 7.0, API 24 |
 | API de EdMotor | [Servidor piloto en Render](https://edmotor-piloto.onrender.com/api/v1/health) |
-| APK instalada y verificada | `EdMotor-Internet-1.0.28.apk` |
-| Código de la APK | [`f4bda58` · Modo horizontal y navegación](https://github.com/mpinta-cmd/EdMotor/commit/f4bda58) |
+| APK de entrega | `EdMotor-Internet-1.0.29.apk` (variante `onlineDebug`, 28,8 MB) |
+| Código de la APK | Este commit de la rama, con la versión 1.0.29 |
 | Último commit de pruebas de la entrega | [`96d8aaa` · Horarios visibles y ondas del micrófono](https://github.com/mpinta-cmd/EdMotor/commit/96d8aaa) |
 
-**Contenido** · [Probar la app](#probar-edmotor-1028) · [Pantallas y roles](#pantallas-y-roles) · [Datos y arquitectura](#datos-y-arquitectura) · [APIs](#apis) · [Compilar](#compilar-desde-android-studio) · [Pruebas y sustentación](#pruebas-y-sustentación) · [Historial](#historial-de-la-versión)
+**Contenido** · [Probar la app](#probar-edmotor-1029) · [Pantallas y roles](#pantallas-y-roles) · [Datos y arquitectura](#datos-y-arquitectura) · [APIs](#apis) · [Compilar](#compilar-desde-android-studio) · [Pruebas y sustentación](#pruebas-y-sustentación) · [Historial](#historial-de-la-versión)
 
-## Probar EdMotor 1.0.28
+## Probar EdMotor 1.0.29
 
-1. Instala **`EdMotor-Internet-1.0.28.apk`**, el archivo entregado con el proyecto. La APK usa el piloto por HTTPS y funciona por Wi‑Fi o datos móviles. Si recibiste el código, sigue [Compilar desde Android Studio](#compilar-desde-android-studio) para generar tu APK.
+1. Instala **`EdMotor-Internet-1.0.29.apk`**, el archivo entregado con el proyecto. La APK usa el piloto por HTTPS y funciona por Wi‑Fi o datos móviles. Si recibiste el código, sigue [Compilar desde Android Studio](#compilar-desde-android-studio) para generar tu APK.
 2. Abre EdMotor. **Inicio** muestra de inmediato el catálogo. Prueba **radiador aveo**, toca un resultado y comprueba el precio y las unidades disponibles.
 3. Entra a **Tu perfil → Crear perfil** para crear un cliente. Indica el nombre para mostrar, un nombre de usuario y una contraseña. El cliente y el dueño usan **Tu perfil → Iniciar sesión** para entrar a una cuenta existente. Al entrar desde Perfil, la primera pantalla es **Inicio**. Las credenciales de evaluación del dueño se comparten por un canal privado.
 4. Para comprobar la separación de datos, crea dos cuentas ficticias, por ejemplo `cliente_demo_a` y `cliente_demo_b`, con vehículos distintos. En **Tu perfil → Cerrar sesión**, cambia de cuenta y revisa **Mi Garaje**, **Citas** e **Historial de fotos**.
@@ -25,10 +25,10 @@ EdMotor es una aplicación Android para un taller automotriz y su catálogo de r
 
 La revisión del **30 de noviembre de 2026** confirmó 80 referencias en el piloto. Las existencias se actualizan con los movimientos del taller. La firma del APK entregado se usó para actualizar la instalación de prueba. Para instalar una actualización sobre el mismo paquete, usa el certificado correspondiente a esa instalación.
 
-**SHA-256 de la APK entregada**
+**SHA-256 de la APK entregada (1.0.29)**
 
 ```text
-40E1003680C2C3654A35D3ACF7838088BA3F71A27983C8B20E48FCB4907CD2B8
+608D2020AB1D632BACE28154538583AA4437B20D0C9DB873D7BA9BB116297EE9
 ```
 
 ## Pantallas y roles
@@ -200,9 +200,21 @@ Para producir una APK `onlineRelease`, ejecuta `:app:assembleOnlineRelease` con 
 
 [Guía completa del servidor y conexiones de prueba](README_Online.md)
 
+## Requisitos del proyecto final
+
+| Requisito | Dónde está en EdMotor | Cómo demostrarlo |
+| --- | --- | --- |
+| **API propia con CRUD remoto** | Servidor FastAPI en Render (`/api/v1`). Repuestos: GET, POST, PUT y DELETE. Citas: GET, POST, PATCH y DELETE. Vehículos: GET, POST y DELETE. La app usa Retrofit, Repository y ViewModel. | Citas: consultar, crear, reagendar y cancelar. Dueño: crear, editar y desactivar un repuesto. |
+| **Segunda API externa** | NHTSA vPIC, `GetModelsForMakeYear`, en `VehicleModelLookupRepository`. Sirve para completar el modelo al registrar un vehículo. | **Mi Garaje → Registrar mi vehículo** → **Toyota 2021** → **Buscar modelos**. |
+| **Room** | Catálogo sin conexión (`edmotor_online_catalog.db`) e historial de fotos de Testigos (`DashboardEvidenceDatabase`). | Activa modo avión y abre el catálogo. Toma una foto, cierra la app y abre **Historial de fotos**. |
+| **Inicio de sesión y multiusuario** | Crear cuenta, iniciar y cerrar sesión. Garaje, citas y fotos dependen de la cuenta activa. | **Cerrar sesión** y entra con otro cliente. |
+| **Sensor físico con propósito** | Acelerómetro y sensor de luz en Testigos: "Mantén el celular quieto" y "Poca luz ambiental". GPS para estimar kilometraje en Mi Garaje. | Testigos → mueve el teléfono y observa el aviso. Mi Garaje → seguimiento GPS. |
+| **Cámara con fotografía recuperable** | Testigos captura la foto, la vincula a un vehículo y la guarda en el dispositivo. | **Guardar foto** → cerrar la app → **Historial de fotos**. |
+| **Robustez** | Carga, listas vacías, errores con reintento, sin conexión, permisos denegados, sensores no disponibles, `requestId` contra envíos duplicados. | Modo avión, compra repetida y permisos denegados. |
+
 ## Pruebas y sustentación
 
-En la verificación de 1.0.28 pasaron **110 pruebas unitarias de la variante en línea**, **58 de demo**, **58 de privada**, **63 pruebas instrumentadas de Android** y **39 de la API**, con **5 subpruebas**. También se comprobó la app en un Infinix y se ejecutaron recorridos de invitado, cliente y dueño contra una base de prueba. Una compra de una unidad redujo el stock de 10 a 9 y el dueño registró el pago y la entrega.
+En la verificación de 1.0.29 pasaron **120 pruebas unitarias de la variante en línea**, sin fallos. Las cifras de demo, privada, instrumentadas y API son de 1.0.28 y no se volvieron a ejecutar: **58 de demo**, **58 de privada**, **63 pruebas instrumentadas de Android** y **39 de la API**, con **5 subpruebas**. También se comprobó la app en un Infinix y se ejecutaron recorridos de invitado, cliente y dueño contra una base de prueba. Una compra de una unidad redujo el stock de 10 a 9 y el dueño registró el pago y la entrega.
 
 Ejecuta los comandos de Android desde la raíz del proyecto.
 
@@ -229,6 +241,7 @@ Para la sustentación del proyecto, prepara Android Studio, el teléfono con la 
 
 | Commit | Cambio |
 | --- | --- |
+| Este commit | **1.0.29**: línea de tiempo de cada pedido, navegación que se oculta al desplazarse en todas las páginas, desvanecido de listados, vibración solo en confirmaciones importantes, cancelación de pedidos y eliminación de vehículos desde la cuenta del cliente, y encabezado "Taller" para el dueño. Requiere el servidor de `edmotor-acceso-invitado` con la migración `018`. |
 | [`96d8aaa`](https://github.com/mpinta-cmd/EdMotor/commit/96d8aaa) | Verifica el horario visible en Citas y la expansión y desaparición de las ondas del micrófono. Es un cambio de pruebas posterior a la compilación de la APK. |
 | [`f4bda58`](https://github.com/mpinta-cmd/EdMotor/commit/f4bda58) | Integra **1.0.28** con navegación lateral y vistas horizontales de catálogo, repuestos, compra, perfiles, Testigos, calendario y estadísticas. |
 | [`77ed369`](https://github.com/mpinta-cmd/EdMotor/commit/77ed369) | Refina el diseño visual del catálogo, la compra, las citas y el panel del taller. |
