@@ -59,6 +59,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
@@ -66,6 +70,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -251,6 +256,31 @@ private fun OnlineWorkspace(
             visibilityThreshold = 0.001f,
             label = "Catalog bars"
         )
+    }
+    val density = LocalDensity.current
+    val navigationMotion = remember(density) {
+        with(density) { OnlineCatalogScrollMotion(travelPx = 108.dp.toPx(), flingVelocityPx = 360.dp.toPx()) }
+    }
+    // Fuera del catálogo, la barra de navegación se oculta al bajar y reaparece al subir.
+    val navigationScroll = remember(catalogBarsTarget, navigationMotion) {
+        object : NestedScrollConnection {
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (source == NestedScrollSource.UserInput) {
+                    catalogBarsTarget.floatValue = navigationMotion.drag(
+                        fraction = catalogBarsTarget.floatValue,
+                        consumedY = consumed.y,
+                        availableY = available.y,
+                        canHide = true
+                    )
+                }
+                return Offset.Zero
+            }
+
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                catalogBarsTarget.floatValue = navigationMotion.settle(catalogBarsTarget.floatValue, available.y)
+                return Velocity.Zero
+            }
+        }
     }
     val showingReferenceCatalog = activeRoute == Routes.HOME && state.hasReferenceCatalog
     val showingReferenceDetail = inProductDetail && (detailProductId ?: 0L) < 0L
@@ -537,16 +567,12 @@ private fun OnlineWorkspace(
                         onNavigate = ::selectTab
                     )
                 }
-                if (activeRoute == Routes.HOME) {
-                    OnlineCatalogSlidingBar(
-                        catalogBarsProgress,
-                        atTop = false,
-                        onExpandedHeightChanged = { catalogBottomBarHeight.intValue = it },
-                        content = navigationBar
-                    )
-                } else {
-                    navigationBar()
-                }
+                OnlineCatalogSlidingBar(
+                    catalogBarsProgress,
+                    atTop = false,
+                    onExpandedHeightChanged = { catalogBottomBarHeight.intValue = it },
+                    content = navigationBar
+                )
             }
         },
         snackbarHost = { SnackbarHost(snackbars) }
@@ -572,7 +598,11 @@ private fun OnlineWorkspace(
                     }
                 }
             }
-            Box(Modifier.weight(1f).fillMaxSize()) {
+            Box(
+                Modifier.weight(1f).fillMaxSize()
+                    .then(if (activeRoute != Routes.HOME && !wideWindow) Modifier.nestedScroll(navigationScroll) else Modifier)
+                    .then(if (activeRoute != Routes.HOME) Modifier.fadingScrollEdges(top = 12.dp, bottom = 0.dp) else Modifier)
+            ) {
                 if (waitingForSession) {
                     val restoring = state.sessionResolution == OnlineSessionResolution.RESTORING
                     OnlineConnectionNotice(

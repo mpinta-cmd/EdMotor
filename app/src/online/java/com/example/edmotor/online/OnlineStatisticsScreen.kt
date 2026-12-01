@@ -151,7 +151,7 @@ internal fun OnlineStatisticsScreen(
                 )
             }
             LazyColumn(
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).fadingScrollEdges(top = 12.dp, bottom = 24.dp),
                 state = if (tab == StatisticsTab.SALES) salesListState else inventoryListState,
                 contentPadding = PaddingValues(start = 16.dp, top = 14.dp, end = 16.dp, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
