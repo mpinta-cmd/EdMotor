@@ -13,11 +13,15 @@ object AppointmentStatus {
 enum class AppointmentSyncState { NOT_CONFIGURED, LOADING, UP_TO_DATE, UNAVAILABLE }
 
 object AppointmentServiceType {
+    const val OIL_CHANGE = "Cambio de aceite"
+    const val TIMING_BELT_CHANGE = "Cambio de correa de distribución"
+
     val options = listOf(
         "Revisión general",
         "Mantenimiento preventivo",
         "Diagnóstico",
-        "Cambio de aceite",
+        OIL_CHANGE,
+        TIMING_BELT_CHANGE,
         "Frenos",
         "Neumáticos"
     )

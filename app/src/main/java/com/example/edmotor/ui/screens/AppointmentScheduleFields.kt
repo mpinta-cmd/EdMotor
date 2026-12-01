@@ -1,26 +1,25 @@
 package com.example.edmotor.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccessTime
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.DirectionsCar
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DisplayMode
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -28,6 +27,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SelectableDates
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
@@ -38,6 +38,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.edmotor.model.Appointment
@@ -48,6 +52,7 @@ import com.example.edmotor.model.Vehicle
 import com.example.edmotor.model.appointmentDateUtcMillis
 import com.example.edmotor.model.appointmentTimeSlots
 import com.example.edmotor.model.firstAppointmentDateUtcMillis
+import com.example.edmotor.ui.components.EdMotorBottomSheet
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -59,6 +64,9 @@ internal fun AppointmentRequestForm(
     nowMillis: Long,
     isProcessing: Boolean,
     timeZone: TimeZone = TimeZone.getDefault(),
+    onOpenGarage: (() -> Unit)? = null,
+    extraFields: (@Composable () -> Unit)? = null,
+    extraFieldsValid: Boolean = true,
     onCreateAppointment: (Vehicle, Long, String) -> Unit
 ) {
     var vehicleId by rememberSaveable { mutableStateOf<Int?>(null) }
@@ -71,68 +79,105 @@ internal fun AppointmentRequestForm(
     val selectedSlot = if (selectedTime == null) slots.firstOrNull() else slots.firstOrNull { it.time == selectedTime }
     val availableService = service?.takeIf(AppointmentServiceType.options::contains)
 
-    Card(
+    Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(2.dp)
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Text(
                 "Datos de la cita",
-                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.semantics { heading() },
+                style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold
             )
-            AppointmentOptionMenu(
-                label = selectedVehicle?.let(::vehicleLabel) ?: "Seleccionar vehículo",
-                options = vehicles,
-                enabled = !isProcessing,
-                labelFor = ::vehicleLabel,
-                onSelect = { vehicleId = it.id },
-                leadingIcon = { Icon(Icons.Outlined.DirectionsCar, contentDescription = null) }
-            )
-            if (vehicles.isEmpty()) {
-                Text(
-                    "Registra un vehículo en Mi Garaje para solicitar una cita.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodySmall
-                )
-            }
-            AppointmentOptionMenu(
-                label = availableService ?: "Seleccionar tipo de servicio",
-                options = AppointmentServiceType.options,
-                enabled = !isProcessing,
-                labelFor = { it },
-                onSelect = { service = it }
-            )
-            AppointmentDateButton(
-                date = selectedDate,
-                minimumDate = minimumDate,
-                enabled = !isProcessing,
-                onSelect = { newDate ->
-                    selectedDate = newDate
-                    selectedTime = null
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val split = maxWidth / LocalDensity.current.fontScale.coerceAtLeast(1f) >= 510.dp
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    maxItemsInEachRow = if (split) 2 else 1,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    val fieldGroup = if (split) Modifier.weight(1f) else Modifier.fillMaxWidth()
+                    Column(fieldGroup, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        AppointmentOptionMenu(
+                            label = selectedVehicle?.let(::vehicleLabel) ?: "Seleccionar vehículo",
+                            options = vehicles,
+                            enabled = !isProcessing,
+                            labelFor = ::vehicleLabel,
+                            onSelect = { vehicleId = it.id },
+                            leadingIcon = { Icon(Icons.Outlined.DirectionsCar, contentDescription = null) }
+                        )
+                        if (vehicles.isEmpty()) {
+                            Text(
+                                "Registra un vehículo en Mi Garaje para solicitar una cita.",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            if (onOpenGarage != null) {
+                                OutlinedButton(onClick = onOpenGarage, enabled = !isProcessing) {
+                                    Text("Ir a Mi Garaje")
+                                }
+                            }
+                        }
+                        AppointmentOptionMenu(
+                            label = availableService ?: "Seleccionar tipo de servicio",
+                            options = AppointmentServiceType.options,
+                            enabled = !isProcessing,
+                            labelFor = { it },
+                            onSelect = { service = it }
+                        )
+                    }
+                    Column(fieldGroup, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        AppointmentDateButton(
+                            date = selectedDate,
+                            minimumDate = minimumDate,
+                            enabled = !isProcessing,
+                            onSelect = { newDate ->
+                                selectedDate = newDate
+                                selectedTime = null
+                            }
+                        )
+                        AppointmentTimeMenu(
+                            slots = slots,
+                            selectedTime = selectedSlot?.time,
+                            enabled = !isProcessing,
+                            onSelect = { selectedTime = it }
+                        )
+                        if (selectedSlot == null) {
+                            Text(
+                                if (slots.isEmpty()) "Elige otra fecha para encontrar horarios."
+                                else "Elige una hora con al menos 15 minutos de anticipación.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    }
                 }
-            )
-            AppointmentTimeMenu(
-                slots = slots,
-                selectedTime = selectedSlot?.time,
-                enabled = !isProcessing,
-                onSelect = { selectedTime = it }
-            )
-            if (selectedSlot == null) {
+            }
+            extraFields?.invoke()
+            val missingStep = when {
+                selectedVehicle == null -> "Elige el vehículo para solicitar la cita."
+                availableService == null -> "Elige un tipo de servicio para continuar."
+                selectedSlot == null -> null
+                !extraFieldsValid -> "Revisa los teléfonos de contacto."
+                else -> null
+            }
+            if (missingStep != null && !isProcessing) {
                 Text(
-                    if (slots.isEmpty()) "Elige otra fecha para encontrar horarios."
-                    else "Elige una hora con al menos 15 minutos de anticipación.",
+                    missingStep,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
             Button(
-                enabled = !isProcessing && selectedVehicle != null && availableService != null && selectedSlot != null,
+                enabled = !isProcessing && extraFieldsValid &&
+                    selectedVehicle != null && availableService != null && selectedSlot != null,
                 modifier = Modifier.fillMaxWidth(),
                 onClick = {
                     if (selectedVehicle != null && availableService != null && selectedSlot != null) {
@@ -190,9 +235,10 @@ internal fun AppointmentRescheduleDialog(
             }
         )
     } else {
-        AlertDialog(
+        EdMotorBottomSheet(
             title = { Text(if (isWorkshop && appointment.status == AppointmentStatus.PENDING) "Ajustar fecha y hora" else "Reagendar cita") },
             onDismissRequest = onDismiss,
+            scrollBody = false,
             text = {
                 Column(
                     modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -278,10 +324,14 @@ internal fun AppointmentDatePicker(
     }
     val state = rememberDatePickerState(
         initialSelectedDateMillis = maxOf(date, minimumDate ?: date),
+        initialDisplayMode = if (LocalConfiguration.current.screenHeightDp < 430) DisplayMode.Input else DisplayMode.Picker,
         selectableDates = selectableDates
     )
-    DatePickerDialog(
+    EdMotorBottomSheet(
         onDismissRequest = onDismiss,
+        scrollBody = true,
+        bodyHorizontalPadding = 0.dp,
+        text = { DatePicker(state = state) },
         confirmButton = {
             TextButton(
                 enabled = state.selectedDateMillis != null,
@@ -292,9 +342,7 @@ internal fun AppointmentDatePicker(
             ) { Text("Elegir fecha") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Volver") } }
-    ) {
-        DatePicker(state = state)
-    }
+    )
 }
 
 @Composable

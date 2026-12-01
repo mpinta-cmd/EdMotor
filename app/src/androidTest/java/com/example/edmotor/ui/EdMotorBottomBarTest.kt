@@ -1,6 +1,7 @@
 package com.example.edmotor.ui
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -26,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.example.edmotor.navigation.Routes
 import com.example.edmotor.ui.components.EdMotorBottomBar
+import com.example.edmotor.ui.components.EdMotorSideNavigation
 import com.example.edmotor.ui.theme.AppThemeMode
 import com.example.edmotor.ui.theme.EdMotorTheme
 import org.junit.Assert.assertEquals
@@ -104,6 +106,33 @@ class EdMotorBottomBarTest {
             compose.onNodeWithText(label).assertIsSelected()
         }
         compose.runOnIdle { assertEquals(destinations.map { it.first }, visited) }
+    }
+
+    @Test
+    fun ownerCanSelectStatisticsAndAppointmentsInShortSideNavigation() {
+        var currentRoute by mutableStateOf(Routes.HOME)
+        compose.setContent {
+            EdMotorTheme(themeMode = AppThemeMode.LIGHT) {
+                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1f)) {
+                    Box(Modifier.height(248.dp)) {
+                        EdMotorSideNavigation(
+                            currentRoute = currentRoute,
+                            pendingOrderCount = 0,
+                            pendingAppointmentCount = 1,
+                            showOwnerStatistics = true,
+                            onNavigate = { currentRoute = it }
+                        )
+                    }
+                }
+            }
+        }
+
+        compose.onNodeWithText("Inicio").assertIsSelected()
+        compose.onNodeWithText("Estadísticas").assertIsDisplayed().performClick()
+        compose.onNodeWithText("Estadísticas").assertIsSelected()
+        compose.onNodeWithText("Citas").performClick().assertIsSelected()
+        assertPendingDescription("Citas", "1 cita pendiente")
+        compose.runOnIdle { assertEquals(Routes.APPOINTMENTS, currentRoute) }
     }
 
     private fun assertBadgeFitsTab(count: String, label: String) {

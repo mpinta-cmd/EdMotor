@@ -4,20 +4,25 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccessTime
 import androidx.compose.material.icons.outlined.Build
@@ -25,8 +30,8 @@ import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.DirectionsCar
 import androidx.compose.material.icons.outlined.EventAvailable
+import androidx.compose.material.icons.outlined.Phone
 import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -50,6 +55,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -63,6 +71,9 @@ import com.example.edmotor.model.AppointmentStatus
 import com.example.edmotor.model.AppointmentSyncState
 import com.example.edmotor.model.Vehicle
 import com.example.edmotor.model.appointmentDateUtcMillis
+import com.example.edmotor.ui.components.EdMotorBottomSheet
+import com.example.edmotor.ui.components.EdMotorStatus
+import com.example.edmotor.ui.components.EdMotorStatusTone
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -96,18 +107,24 @@ fun AppointmentsScreen(
     onViewMaintenance: ((Int) -> Unit)? = null,
     requestedCalendarDay: Long? = null,
     timeZone: TimeZone = TimeZone.getDefault(),
+    onOpenGarage: (() -> Unit)? = null,
+    handleSystemBack: Boolean = true,
+    bookingContactFields: (@Composable () -> Unit)? = null,
+    bookingContactValid: Boolean = true,
+    onOpenCustomerContact: ((Appointment) -> Unit)? = null,
     onCalendarDayHandled: () -> Unit = {}
 ) {
     var selectedSection by rememberSaveable(isWorkshop) { mutableStateOf(AppointmentSection.REQUESTS) }
     var rescheduleId by rememberSaveable { mutableStateOf<Long?>(null) }
-    var pendingCancel by remember(isWorkshop) { mutableStateOf<Appointment?>(null) }
-    var pendingFinish by remember(isWorkshop) { mutableStateOf<Appointment?>(null) }
+    var pendingCancel by rememberSaveable(isWorkshop) { mutableStateOf<Triple<String, Long, Long>?>(null) }
+    var pendingFinish by rememberSaveable(isWorkshop) { mutableStateOf<Triple<String, Long, Long>?>(null) }
     var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
     val today = remember(nowMillis, timeZone) { appointmentDateUtcMillis(nowMillis, timeZone) }
     var selectedDay by rememberSaveable(isWorkshop, timeZone.id) { mutableLongStateOf(requestedCalendarDay ?: today) }
     val requestListState = rememberLazyListState()
     val calendarListState = rememberLazyListState()
     val allListState = rememberLazyListState()
+    val monthScrollState = rememberScrollState()
     val tabStateHolder = rememberSaveableStateHolder()
     val coroutineScope = rememberCoroutineScope()
     val isConfigured = syncState != AppointmentSyncState.NOT_CONFIGURED
@@ -179,8 +196,9 @@ fun AppointmentsScreen(
             }
         }
     }
-    BackHandler(enabled = selectedSection == AppointmentSection.ALL ||
-        (selectedSection == AppointmentSection.CALENDAR && requestTabAvailable)
+    BackHandler(
+        enabled = handleSystemBack && (selectedSection == AppointmentSection.ALL ||
+            (selectedSection == AppointmentSection.CALENDAR && requestTabAvailable))
     ) {
         awaitingActiveAfterCalendarLink = false
         selectedSection = AppointmentSection.REQUESTS
@@ -203,158 +221,195 @@ fun AppointmentsScreen(
             onAccept = { onAccept(appointment.id) },
             onReject = { onReject(appointment.id) },
             onReschedule = { rescheduleId = appointment.id },
-            onCancel = { pendingCancel = appointment },
-            onFinish = { pendingFinish = appointment },
+            onCancel = { pendingCancel = appointment.identity() },
+            onFinish = { pendingFinish = appointment.identity() },
             onRegisterMaintenance = { onRegisterMaintenance(appointment) },
+            onOpenCustomerContact = onOpenCustomerContact?.let { openContact -> { openContact(appointment) } },
             onViewMaintenance = onViewMaintenance
         )
     }
 
-    Column(modifier = Modifier.fillMaxSize().background(colors.background)) {
-        AppointmentHeader(
-            requestLabel = when {
-                isWorkshop -> "Solicitudes"
-                requestTabAvailable -> "Solicitar"
-                else -> null
-            },
-            selectedSection = visibleSection,
-            onSelect = { section ->
-                if (section != visibleSection) {
-                    if (section == AppointmentSection.REQUESTS) awaitingActiveAfterCalendarLink = false
-                    selectedSection = if (section == AppointmentSection.CALENDAR && !requestTabAvailable) {
-                        AppointmentSection.REQUESTS
-                    } else {
-                        section
+    BoxWithConstraints(
+        modifier = Modifier.fillMaxSize().background(colors.background),
+        contentAlignment = Alignment.TopCenter
+    ) {
+        val readableWidth = maxWidth / LocalDensity.current.fontScale.coerceAtLeast(1f)
+        val compactHeader = readableWidth >= 520.dp
+        val splitCalendar = readableWidth >= 576.dp && isConfigured && visibleSection == AppointmentSection.CALENDAR
+        val calendarWidth = (maxWidth * .52f).coerceIn(320.dp, 432.dp)
+        Column(Modifier.widthIn(max = 1080.dp).fillMaxSize()) {
+            AppointmentHeader(
+                requestLabel = when {
+                    isWorkshop -> "Solicitudes"
+                    requestTabAvailable -> "Solicitar"
+                    else -> null
+                },
+                selectedSection = visibleSection,
+                compact = compactHeader,
+                onSelect = { section ->
+                    if (section != visibleSection) {
+                        if (section == AppointmentSection.REQUESTS) awaitingActiveAfterCalendarLink = false
+                        selectedSection = if (section == AppointmentSection.CALENDAR && !requestTabAvailable) {
+                            AppointmentSection.REQUESTS
+                        } else {
+                            section
+                        }
                     }
                 }
-            }
-        )
+            )
 
-        tabStateHolder.SaveableStateProvider(visibleSection.name) {
-            LazyColumn(
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-                state = listState,
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                if (!message.isNullOrBlank()) {
-                    item(key = "message") { AppointmentMessage(message, isError, onClearMessage) }
-                }
-                item(key = "sync") {
-                    AppointmentSyncNotice(syncState, isWorkshop, orderedAppointments.isNotEmpty(), isProcessing, onRefresh)
-                }
-
-                if (isConfigured && visibleSection == AppointmentSection.CALENDAR) {
-                    val highlightedAppointment = nextAppointment ?: activeAppointment
-                    if (highlightedAppointment != null || syncState == AppointmentSyncState.UP_TO_DATE) {
-                        item(key = "nextAppointment") {
-                            val appointmentDay = highlightedAppointment?.let { appointmentDateUtcMillis(it.scheduledAtMillis, timeZone) }
-                            UpcomingAppointmentSummary(
-                                appointment = highlightedAppointment,
-                                isUpcoming = nextAppointment != null,
-                                showsItsDay = selectedDay == appointmentDay,
-                                timeZone = timeZone,
-                                onShowItsDay = {
-                                    if (appointmentDay != null) {
-                                        selectedDay = appointmentDay
-                                        if (!requestTabAvailable) selectedSection = AppointmentSection.REQUESTS
-                                    }
-                                }
+            tabStateHolder.SaveableStateProvider(visibleSection.name) {
+                Row(Modifier.weight(1f).fillMaxWidth()) {
+                    if (splitCalendar) {
+                        Column(
+                            modifier = Modifier.width(calendarWidth).fillMaxHeight().verticalScroll(monthScrollState)
+                                .padding(start = 16.dp, top = 12.dp, bottom = 16.dp)
+                        ) {
+                            AppointmentMonthCalendar(
+                                selectedDay = selectedDay,
+                                today = today,
+                                appointmentsByDay = appointmentsByDay,
+                                onSelectDay = { selectedDay = it }
                             )
                         }
                     }
-                    item(key = "calendar") {
-                        AppointmentMonthCalendar(
-                            selectedDay = selectedDay,
-                            today = today,
-                            appointmentsByDay = appointmentsByDay,
-                            onSelectDay = { selectedDay = it }
-                        )
-                    }
-                    val dayAppointments = appointmentsByDay[selectedDay].orEmpty()
-                    item(key = "dayHeading") {
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(16.dp),
-                            color = colors.primaryContainer,
-                            contentColor = colors.onPrimaryContainer
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(Icons.Outlined.CalendarMonth, contentDescription = null, modifier = Modifier.size(22.dp))
-                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    LazyColumn(
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                        state = listState,
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        if (!message.isNullOrBlank()) {
+                            item(key = "message") { AppointmentMessage(message, isError, onClearMessage) }
+                        }
+                        item(key = "sync") {
+                            AppointmentSyncNotice(syncState, isWorkshop, orderedAppointments.isNotEmpty(), isProcessing, onRefresh)
+                        }
+
+                        if (isConfigured && visibleSection == AppointmentSection.CALENDAR) {
+                            val highlightedAppointment = nextAppointment ?: activeAppointment
+                            if (highlightedAppointment != null || syncState == AppointmentSyncState.UP_TO_DATE) {
+                                item(key = "nextAppointment") {
+                                    val appointmentDay = highlightedAppointment?.let { appointmentDateUtcMillis(it.scheduledAtMillis, timeZone) }
+                                    UpcomingAppointmentSummary(
+                                        appointment = highlightedAppointment,
+                                        isUpcoming = nextAppointment != null,
+                                        showsItsDay = selectedDay == appointmentDay,
+                                        timeZone = timeZone,
+                                        onShowItsDay = {
+                                            if (appointmentDay != null) {
+                                                selectedDay = appointmentDay
+                                                if (!requestTabAvailable) selectedSection = AppointmentSection.REQUESTS
+                                            }
+                                        }
+                                    )
+                                }
+                            }
+                            if (!splitCalendar) {
+                                item(key = "calendar") {
+                                    AppointmentMonthCalendar(
+                                        selectedDay = selectedDay,
+                                        today = today,
+                                        appointmentsByDay = appointmentsByDay,
+                                        onSelectDay = { selectedDay = it }
+                                    )
+                                }
+                            }
+                            val dayAppointments = appointmentsByDay[selectedDay].orEmpty()
+                            item(key = "dayHeading") {
+                                Surface(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = MaterialTheme.shapes.medium,
+                                    color = colors.surfaceContainerHigh,
+                                    contentColor = colors.onSurface
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            Icons.Outlined.CalendarMonth,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(22.dp),
+                                            tint = colors.primary
+                                        )
+                                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Text(
+                                                formatAppointmentCalendarDay(selectedDay),
+                                                modifier = Modifier.semantics { heading() },
+                                                style = MaterialTheme.typography.titleMedium,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                            if (dayAppointments.isNotEmpty()) {
+                                                Text(
+                                                    if (dayAppointments.size == 1) "1 cita" else "${dayAppointments.size} citas",
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    color = colors.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            if (dayAppointments.isEmpty() && syncState == AppointmentSyncState.UP_TO_DATE) {
+                                item(key = "emptyDay") {
+                                    EmptyAppointmentsMessage("No hay citas para este día.")
+                                }
+                            }
+                            items(dayAppointments, key = { it.id }) { appointmentContent(it) }
+                        } else if (isConfigured && visibleSection == AppointmentSection.ALL) {
+                            if (orderedAppointments.isEmpty() && syncState == AppointmentSyncState.UP_TO_DATE) {
+                                item(key = "emptyAll") { EmptyAppointmentsMessage("Todavía no hay citas registradas.") }
+                            }
+                            items(orderedAppointments, key = { it.id }) { appointmentContent(it) }
+                        } else if (isConfigured) {
+                            item(key = "intro") {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Text(
-                                        formatAppointmentCalendarDay(selectedDay),
+                                        if (isWorkshop) "Solicitudes pendientes (${requests.size})" else "Solicita una cita",
                                         modifier = Modifier.semantics { heading() },
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Bold
                                     )
-                                    if (dayAppointments.isNotEmpty()) {
+                                    if (isWorkshop && requests.isNotEmpty()) {
                                         Text(
-                                            if (dayAppointments.size == 1) "1 cita" else "${dayAppointments.size} citas",
-                                            style = MaterialTheme.typography.labelMedium
+                                            "Revisa las solicitudes y ajusta el horario antes de confirmarlas.",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
+                                    OpenAgendaButton(
+                                        upcomingCount = upcoming.size,
+                                        onClick = {
+                                            selectedDay = nextAppointment?.let { appointmentDateUtcMillis(it.scheduledAtMillis, timeZone) } ?: today
+                                            selectedSection = AppointmentSection.CALENDAR
+                                            coroutineScope.launch { calendarListState.scrollToItem(0) }
+                                        }
+                                    )
                                 }
                             }
-                        }
-                    }
-                    if (dayAppointments.isEmpty() && syncState == AppointmentSyncState.UP_TO_DATE) {
-                        item(key = "emptyDay") {
-                            EmptyAppointmentsMessage("No hay citas para este día.")
-                        }
-                    }
-                    items(dayAppointments, key = { it.id }) { appointmentContent(it) }
-                } else if (isConfigured && visibleSection == AppointmentSection.ALL) {
-                    if (orderedAppointments.isEmpty() && syncState == AppointmentSyncState.UP_TO_DATE) {
-                        item(key = "emptyAll") { EmptyAppointmentsMessage("Todavía no hay citas registradas.") }
-                    }
-                    items(orderedAppointments, key = { it.id }) { appointmentContent(it) }
-                } else if (isConfigured) {
-                    item(key = "intro") {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(
-                                if (isWorkshop) "Solicitudes pendientes (${requests.size})" else "Solicita una cita",
-                                modifier = Modifier.semantics { heading() },
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
-                            )
-                            if (isWorkshop && requests.isNotEmpty()) {
-                                Text(
-                                    "Revisa las solicitudes y ajusta el horario antes de confirmarlas.",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            OpenAgendaButton(
-                                upcomingCount = upcoming.size,
-                                onClick = {
-                                    selectedDay = nextAppointment?.let { appointmentDateUtcMillis(it.scheduledAtMillis, timeZone) } ?: today
-                                    selectedSection = AppointmentSection.CALENDAR
-                                    coroutineScope.launch { calendarListState.scrollToItem(0) }
+                            if (isWorkshop) {
+                                if (requests.isEmpty() && syncState == AppointmentSyncState.UP_TO_DATE) {
+                                    item(key = "emptyRequests") {
+                                        EmptyAppointmentsMessage("No hay solicitudes pendientes de revisar.")
+                                    }
                                 }
-                            )
-                        }
-                    }
-                    if (isWorkshop) {
-                        if (requests.isEmpty() && syncState == AppointmentSyncState.UP_TO_DATE) {
-                            item(key = "emptyRequests") {
-                                EmptyAppointmentsMessage("No hay solicitudes pendientes de revisar.")
+                                items(requests, key = { it.id }) { appointmentContent(it) }
+                            } else {
+                                item(key = "request") {
+                                    AppointmentRequestForm(
+                                        vehicles = vehicles,
+                                        nowMillis = nowMillis,
+                                        isProcessing = isProcessing,
+                                        timeZone = timeZone,
+                                        onOpenGarage = onOpenGarage,
+                                        extraFields = bookingContactFields,
+                                        extraFieldsValid = bookingContactValid,
+                                        onCreateAppointment = onCreateAppointment
+                                    )
+                                }
                             }
-                        }
-                        items(requests, key = { it.id }) { appointmentContent(it) }
-                    } else {
-                        item(key = "request") {
-                            AppointmentRequestForm(
-                                vehicles = vehicles,
-                                nowMillis = nowMillis,
-                                isProcessing = isProcessing,
-                                timeZone = timeZone,
-                                onCreateAppointment = onCreateAppointment
-                            )
                         }
                     }
                 }
@@ -379,10 +434,10 @@ fun AppointmentsScreen(
     }
 
     val appointmentToCancel = pendingCancel?.let { requested ->
-        orderedAppointments.firstOrNull { it.identity() == requested.identity() && it.canBeChanged() }
+        orderedAppointments.firstOrNull { it.identity() == requested && it.canBeChanged() }
     }
     if (appointmentToCancel != null) {
-        AlertDialog(
+        EdMotorBottomSheet(
             icon = { Icon(Icons.Outlined.EventAvailable, contentDescription = null) },
             title = { Text("Cancelar cita") },
             text = { Text("Al cancelar se eliminará la cita del ${formatAppointmentDateTime(appointmentToCancel.scheduledAtMillis, timeZone)}.") },
@@ -402,11 +457,11 @@ fun AppointmentsScreen(
 
     val appointmentToFinish = pendingFinish?.let { selected ->
         appointments.firstOrNull {
-            it.identity() == selected.identity() && it.status == AppointmentStatus.CONFIRMED
+            it.identity() == selected && it.status == AppointmentStatus.CONFIRMED
         }
     }
     if (isWorkshop && appointmentToFinish != null) {
-        AlertDialog(
+        EdMotorBottomSheet(
             icon = { Icon(Icons.Outlined.EventAvailable, contentDescription = null) },
             title = { Text("Terminar la cita") },
             text = { Text("El cliente verá que su vehículo está listo para recoger. Después podrás registrar el mantenimiento realizado.") },
@@ -429,13 +484,17 @@ fun AppointmentsScreen(
 private fun AppointmentHeader(
     requestLabel: String?,
     selectedSection: AppointmentSection,
+    compact: Boolean,
     onSelect: (AppointmentSection) -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
-    val tabShape = RoundedCornerShape(12.dp)
-    Column(
+    val tabShape = MaterialTheme.shapes.small
+    FlowRow(
         modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        maxItemsInEachRow = if (compact) 2 else 1,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        itemVerticalAlignment = Alignment.CenterVertically
     ) {
         Row(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -447,15 +506,15 @@ private fun AppointmentHeader(
             Text(
                 "Citas",
                 modifier = Modifier.semantics { heading() },
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.ExtraBold
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold
             )
         }
         Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(16.dp),
-            color = colors.surfaceVariant,
-            border = BorderStroke(1.dp, colors.outline)
+            modifier = if (compact) Modifier.weight(1f) else Modifier.fillMaxWidth(),
+            shape = MaterialTheme.shapes.medium,
+            color = colors.surfaceContainerHigh,
+            border = BorderStroke(1.dp, colors.outlineVariant)
         ) {
             Row(
                 modifier = Modifier.padding(4.dp).selectableGroup(),
@@ -472,15 +531,15 @@ private fun AppointmentHeader(
                         selected = selected,
                         onClick = { onSelect(section) },
                         modifier = Modifier.weight(if (section == AppointmentSection.ALL) 1.15f else 1f).clip(tabShape)
-                            .background(if (selected) colors.primary else colors.surfaceVariant),
-                        selectedContentColor = colors.onPrimary,
+                            .background(if (selected) colors.surface else Color.Transparent),
+                        selectedContentColor = colors.primary,
                         unselectedContentColor = colors.onSurfaceVariant
                     ) {
                         Text(
                             label,
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 12.dp),
                             style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                             textAlign = TextAlign.Center
                         )
                     }
@@ -501,28 +560,45 @@ private fun UpcomingAppointmentSummary(
     val colors = MaterialTheme.colorScheme
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        color = colors.primaryContainer,
-        contentColor = colors.onPrimaryContainer
+        shape = MaterialTheme.shapes.large,
+        color = colors.surface,
+        border = BorderStroke(1.dp, colors.outlineVariant)
     ) {
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(
-                if (appointment != null && !isUpcoming) "Cita activa" else "Próxima cita",
-                modifier = Modifier.semantics { heading() },
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold
-            )
-            if (appointment != null) {
-                Text("Horario: ${formatAppointmentDateTime(appointment.scheduledAtMillis, timeZone)}", style = MaterialTheme.typography.bodyLarge)
+        Row(
+            modifier = Modifier.padding(14.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.Top
+        ) {
+            Surface(
+                shape = MaterialTheme.shapes.small,
+                color = colors.primaryContainer,
+                contentColor = colors.onPrimaryContainer
+            ) {
+                Icon(Icons.Outlined.EventAvailable, contentDescription = null, modifier = Modifier.padding(10.dp).size(21.dp))
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
-                    if (appointment.status == AppointmentStatus.PENDING) "Pendiente de confirmación" else "Confirmada por el taller",
-                    style = MaterialTheme.typography.bodyMedium
+                    if (appointment != null && !isUpcoming) "Cita activa" else "Próxima cita",
+                    modifier = Modifier.semantics { heading() },
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
                 )
-                if (!showsItsDay) {
-                    TextButton(onClick = onShowItsDay) { Text("Ver día de la cita") }
+                if (appointment != null) {
+                    val pending = appointment.status == AppointmentStatus.PENDING
+                    Text(
+                        formatAppointmentDateTime(appointment.scheduledAtMillis, timeZone),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    EdMotorStatus(
+                        if (pending) "Pendiente de confirmación" else "Confirmada por el taller",
+                        if (pending) EdMotorStatusTone.WARNING else EdMotorStatusTone.INFO
+                    )
+                    if (!showsItsDay) {
+                        TextButton(onClick = onShowItsDay) { Text("Ver día de la cita") }
+                    }
+                } else {
+                    Text("No hay citas próximas.", style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
                 }
-            } else {
-                Text("No hay citas próximas.", style = MaterialTheme.typography.bodyMedium)
             }
         }
     }
@@ -534,7 +610,7 @@ private fun OpenAgendaButton(upcomingCount: Int, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
+        shape = MaterialTheme.shapes.large,
         color = colors.primary,
         contentColor = colors.onPrimary
     ) {
@@ -543,7 +619,7 @@ private fun OpenAgendaButton(upcomingCount: Int, onClick: () -> Unit) {
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Surface(shape = RoundedCornerShape(14.dp), color = colors.secondaryContainer, contentColor = colors.onSecondaryContainer) {
+            Surface(shape = MaterialTheme.shapes.small, color = colors.onPrimary, contentColor = colors.primary) {
                 Icon(Icons.Outlined.EventAvailable, contentDescription = null, modifier = Modifier.padding(10.dp))
             }
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -635,54 +711,39 @@ private fun AppointmentCard(
     onCancel: () -> Unit,
     onFinish: () -> Unit,
     onRegisterMaintenance: () -> Unit,
+    onOpenCustomerContact: (() -> Unit)?,
     onViewMaintenance: ((Int) -> Unit)?
 ) {
     val colors = MaterialTheme.colorScheme
-    val (statusLabel, statusContainer, statusColor) = when (appointment.status) {
-        AppointmentStatus.CONFIRMED -> Triple("Confirmada", colors.primaryContainer, colors.onPrimaryContainer)
-        AppointmentStatus.COMPLETED -> Triple("Cita terminada", colors.tertiaryContainer, colors.onTertiaryContainer)
-        AppointmentStatus.PENDING -> Triple("Pendiente", colors.secondaryContainer, colors.onSecondaryContainer)
-        AppointmentStatus.REJECTED -> Triple("Rechazada", colors.surfaceVariant, colors.onSurfaceVariant)
-        else -> Triple(appointment.status, colors.surfaceVariant, colors.onSurfaceVariant)
+    val (statusLabel, statusTone) = when (appointment.status) {
+        AppointmentStatus.CONFIRMED -> "Confirmada" to EdMotorStatusTone.INFO
+        AppointmentStatus.COMPLETED -> "Cita terminada" to EdMotorStatusTone.SUCCESS
+        AppointmentStatus.PENDING -> "Pendiente" to EdMotorStatusTone.WARNING
+        AppointmentStatus.REJECTED -> "Rechazada" to EdMotorStatusTone.ERROR
+        else -> appointment.status to EdMotorStatusTone.NEUTRAL
     }
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
+        shape = MaterialTheme.shapes.large,
         color = colors.surface,
-        border = BorderStroke(1.dp, colors.outline)
+        border = BorderStroke(1.dp, colors.outlineVariant)
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
                 itemVerticalAlignment = Alignment.CenterVertically
             ) {
-                Surface(shape = CircleShape, color = statusContainer, contentColor = statusColor) {
-                    Text(
-                        statusLabel,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Outlined.AccessTime, contentDescription = null, modifier = Modifier.size(16.dp), tint = colors.primary)
-                    Text(
-                        formatAppointmentDateTime(appointment.scheduledAtMillis, timeZone),
-                        color = colors.primary,
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
+                Text(
+                    appointment.description,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                EdMotorStatus(statusLabel, statusTone)
             }
-            Text(
-                appointment.description,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold
-            )
             if (isWorkshop) {
                 Text(
                     appointment.clientName.ifBlank { "Cliente" },
@@ -690,23 +751,38 @@ private fun AppointmentCard(
                     fontWeight = FontWeight.SemiBold
                 )
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.DirectionsCar, contentDescription = null, modifier = Modifier.size(18.dp), tint = colors.onSurfaceVariant)
-                Text(
-                    listOf(
-                        "${appointment.vehicleBrand} ${appointment.vehicleModel}",
-                        appointment.vehicleYear.toString(),
-                        appointment.vehiclePlate
-                    ).filter { it.isNotBlank() }.joinToString(" · "),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.onSurfaceVariant
-                )
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = MaterialTheme.shapes.small,
+                color = colors.surfaceContainerHigh
+            ) {
+                Column(Modifier.padding(11.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    AppointmentMetadata(
+                        Icons.Outlined.AccessTime,
+                        formatAppointmentDateTime(appointment.scheduledAtMillis, timeZone)
+                    )
+                    AppointmentMetadata(
+                        Icons.Outlined.DirectionsCar,
+                        listOf(
+                            "${appointment.vehicleBrand} ${appointment.vehicleModel}",
+                            appointment.vehicleYear.toString(),
+                            appointment.vehiclePlate
+                        ).filter { it.isNotBlank() }.joinToString(" · ")
+                    )
+                }
+            }
+
+            if (isWorkshop && onOpenCustomerContact != null) {
+                TextButton(onClick = onOpenCustomerContact) {
+                    Icon(Icons.Outlined.Phone, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Text("Contacto del cliente", modifier = Modifier.padding(start = 7.dp))
+                }
             }
 
             if (appointment.canBeChanged()) {
-                HorizontalDivider(color = colors.outline)
+                HorizontalDivider(color = colors.outlineVariant)
                 val requiresReview = showsReview && appointment.status == AppointmentStatus.PENDING
-                val actionShape = RoundedCornerShape(12.dp)
+                val actionShape = MaterialTheme.shapes.small
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     if (isWorkshop && appointment.status == AppointmentStatus.CONFIRMED) {
                         Button(onClick = onFinish, enabled = canManage, shape = actionShape) { Text("Terminar cita") }
@@ -731,38 +807,34 @@ private fun AppointmentCard(
                     )
                 }
                 if (!isWorkshop) {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = colors.primaryContainer,
-                        contentColor = colors.onPrimaryContainer
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(Icons.Outlined.EventAvailable, contentDescription = null, modifier = Modifier.size(20.dp))
-                            Text("Listo para recoger", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                        }
-                    }
+                    EdMotorStatus("Listo para recoger", EdMotorStatusTone.SUCCESS)
                 }
                 if (maintenance != null) {
                     AppointmentMaintenanceSummary(maintenance)
                     if (onViewMaintenance != null) {
                         OutlinedButton(
                             onClick = { onViewMaintenance(maintenance.record.vehicleId) },
-                            shape = RoundedCornerShape(12.dp)
+                            shape = MaterialTheme.shapes.small
                         ) {
                             Text("Ver mantenimiento")
                         }
                     }
                 } else if (isWorkshop) {
-                    Button(onClick = onRegisterMaintenance, enabled = canManage, shape = RoundedCornerShape(12.dp)) {
+                    Button(onClick = onRegisterMaintenance, enabled = canManage, shape = MaterialTheme.shapes.small) {
                         Text("Registrar mantenimiento")
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun AppointmentMetadata(icon: ImageVector, label: String) {
+    val colors = MaterialTheme.colorScheme
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp), tint = colors.primary)
+        Text(label, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
     }
 }
 
@@ -774,8 +846,8 @@ private fun AppointmentMaintenanceSummary(maintenance: MaintenanceWithParts) {
     val parts = maintenance.parts.filter { it.maintenanceRecordId == record.id }
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
-        color = colors.surfaceVariant,
+        shape = MaterialTheme.shapes.medium,
+        color = colors.surfaceContainerHigh,
         contentColor = colors.onSurfaceVariant
     ) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -807,13 +879,22 @@ private fun AppointmentMaintenanceSummary(maintenance: MaintenanceWithParts) {
 
 @Composable
 private fun EmptyAppointmentsMessage(message: String) {
+    val colors = MaterialTheme.colorScheme
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+        shape = MaterialTheme.shapes.large,
+        color = colors.surface,
+        contentColor = colors.onSurfaceVariant,
+        border = BorderStroke(1.dp, colors.outlineVariant)
     ) {
-        Text(message, modifier = Modifier.padding(18.dp))
+        Row(
+            modifier = Modifier.padding(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(Icons.Outlined.CalendarMonth, contentDescription = null, tint = colors.primary, modifier = Modifier.size(22.dp))
+            Text(message, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+        }
     }
 }
 

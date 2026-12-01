@@ -221,7 +221,7 @@ private fun GaragePickupNotice(
 }
 
 @Composable
-internal fun GarageHeader(profileName: String, onLogout: () -> Unit) {
+internal fun GarageHeader(profileName: String, onLogout: () -> Unit, title: String = "Mi garaje") {
     val colors = MaterialTheme.colorScheme
     Surface(
         modifier = Modifier.fillMaxWidth().padding(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 10.dp),
@@ -242,7 +242,7 @@ internal fun GarageHeader(profileName: String, onLogout: () -> Unit) {
                 GarageIconTile(Icons.Outlined.DirectionsCar)
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        "Mi garaje",
+                        title,
                         modifier = Modifier.semantics { heading() },
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.Bold
