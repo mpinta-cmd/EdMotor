@@ -68,6 +68,7 @@ internal fun OnlineAppointmentsScreen(
         state.vehicles.filter { isWorkshop || it.clientId == user.id }
     }
     val appointmentsById = remember(visibleAppointments) { visibleAppointments.associateBy { it.id } }
+    val confirmHaptic = rememberConfirmHaptic()
     val appointments = remember(visibleAppointments) { visibleAppointments.map(OnlineAppointment::toAppointment) }
 
     // The shared form uses an Int for its selected vehicle. Keep UI keys stable without narrowing online IDs.
@@ -157,6 +158,7 @@ internal fun OnlineAppointmentsScreen(
         message = state.message?.text,
         isError = state.message?.isError == true,
         onCreateAppointment = { vehicle, time, service ->
+            confirmHaptic()
             vehiclesByKey[vehicle.id]?.let {
                 vm.createAppointment(it.id, time, service, contactPhone, alternateContactPhone) {
                     phoneDraft = null

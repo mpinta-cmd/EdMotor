@@ -427,6 +427,8 @@ private fun OnlineOrderCard(
         SimpleDateFormat("dd/MM/yyyy · HH:mm", Locale("es", "CO")).format(Date(order.createdAtMillis))
     }
     val pickup = order.paysOnPickup
+    val confirmHaptic = rememberConfirmHaptic()
+    val rejectHaptic = rememberRejectHaptic()
     var confirmingCancellation by remember(order.id) { mutableStateOf(false) }
     var confirmingOwnCancellation by remember(order.id) { mutableStateOf(false) }
     val (status, statusTone) = when (order.status) {
@@ -463,6 +465,15 @@ private fun OnlineOrderCard(
                     Icon(Icons.Outlined.Storefront, contentDescription = null, modifier = Modifier.size(17.dp), tint = colors.primary)
                     Text("Pago al recoger en el taller", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                 }
+            }
+            if (order.status == OrderStatus.REJECTED) {
+                Text(
+                    if (pickup) "Las unidades reservadas volvieron al inventario." else "El taller no pudo aceptar este pedido.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant
+                )
+            } else {
+                OnlineOrderTimeline(orderTimeline(order.status, pickup))
             }
             HorizontalDivider(color = colors.outlineVariant)
             order.items.forEach { item ->
@@ -512,7 +523,7 @@ private fun OnlineOrderCard(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Button(onClick = onAccept, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                    Button(onClick = { confirmHaptic(); onAccept() }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
                         Icon(Icons.Outlined.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(5.dp))
                         Text(if (pickup) "Siguiente paso: listo para recoger" else "Aceptar pedido")
@@ -529,7 +540,7 @@ private fun OnlineOrderCard(
                 }
             }
             if (workshop && pickup && order.status == OrderStatus.CONFIRMED) {
-                Button(onClick = onComplete, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                Button(onClick = { confirmHaptic(); onComplete() }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
                     Text("Siguiente paso: registrar pago y entrega")
                 }
             }
@@ -555,6 +566,7 @@ private fun OnlineOrderCard(
                 TextButton(
                     onClick = {
                         confirmingCancellation = false
+                        rejectHaptic()
                         onReject()
                     },
                     enabled = !busy
@@ -572,6 +584,7 @@ private fun OnlineOrderCard(
                 TextButton(
                     onClick = {
                         confirmingOwnCancellation = false
+                        rejectHaptic()
                         onCancelOwn()
                     },
                     enabled = !busy

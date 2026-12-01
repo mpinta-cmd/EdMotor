@@ -219,6 +219,7 @@ private fun CheckoutActions(
     onBackToCart: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
+    val confirmHaptic = rememberConfirmHaptic()
     Surface(
         modifier = Modifier.fillMaxWidth(),
         color = colors.surface,
@@ -253,7 +254,7 @@ private fun CheckoutActions(
                 )
             }
             Button(
-                onClick = onConfirm,
+                onClick = { confirmHaptic(); onConfirm() },
                 enabled = !busy && canConfirm,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
             ) {

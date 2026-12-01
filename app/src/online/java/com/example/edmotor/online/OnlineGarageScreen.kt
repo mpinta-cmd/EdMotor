@@ -373,6 +373,7 @@ internal fun OnlineGarageScreen(
         }
     }
     val deletingVehicle = visibleVehicles.firstOrNull { it.id == deletingVehicleId }
+    val rejectHaptic = rememberRejectHaptic()
     if (deletingVehicle != null) {
         EdMotorBottomSheet(
             onDismissRequest = { deletingVehicleId = null },
@@ -387,6 +388,7 @@ internal fun OnlineGarageScreen(
                 TextButton(
                     onClick = {
                         deletingVehicleId = null
+                        rejectHaptic()
                         vm.deleteVehicle(deletingVehicle.id)
                     },
                     enabled = !state.busy
