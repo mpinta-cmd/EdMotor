@@ -27,11 +27,36 @@ class OnlineCatalogScrollMotionTest {
 
     @Test
     fun negativeConsumedScrollMovesBarsThroughIntermediatePositions() {
-        val first = motion.drag(fraction = 0f, consumedY = -15f, availableY = -25f, canHide = true)
+        val first = motion.drag(fraction = 0f, consumedY = -15f, availableY = 0f, canHide = true)
         val next = motion.drag(fraction = first, consumedY = -20f, availableY = 0f, canHide = true)
 
         assertEquals(0.15f, first, 0.0001f)
         assertEquals(0.35f, next, 0.0001f)
+    }
+
+    @Test
+    fun pushingAgainstTheEndFreezesTheBarsToAvoidBouncing() {
+        val atEnd = motion.drag(fraction = 0.3f, consumedY = -15f, availableY = -25f, canHide = true)
+        assertEquals(0.45f, atEnd, 0.0001f)
+
+        // Después de chocar con el final, los cambios de alto ya no mueven las barras.
+        assertEquals(atEnd, motion.drag(atEnd, consumedY = -20f, availableY = 0f, canHide = true), 0f)
+        assertEquals(atEnd, motion.drag(atEnd, consumedY = 10f, availableY = 0f, canHide = true), 0f)
+        assertEquals(atEnd, motion.drag(atEnd, consumedY = -10f, availableY = -5f, canHide = true), 0f)
+    }
+
+    @Test
+    fun scrollingClearlyBackUpReleasesTheEndLock() {
+        val atEnd = motion.drag(fraction = 1f, consumedY = 0f, availableY = -30f, canHide = true)
+        assertEquals(1f, motion.drag(atEnd, consumedY = 30f, availableY = 0f, canHide = true), 0f)
+        assertEquals(0.6f, motion.drag(atEnd, consumedY = 40f, availableY = 0f, canHide = true), 0.0001f)
+    }
+
+    @Test
+    fun resetClearsTheEndLock() {
+        motion.drag(fraction = 0f, consumedY = 0f, availableY = -30f, canHide = true)
+        motion.reset()
+        assertEquals(0.2f, motion.drag(fraction = 0f, consumedY = -20f, availableY = 0f, canHide = true), 0.0001f)
     }
 
     @Test

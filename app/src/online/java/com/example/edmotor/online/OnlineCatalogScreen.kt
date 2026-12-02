@@ -58,6 +58,8 @@ import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -285,7 +287,10 @@ internal fun OnlineCatalogScreen(
         if (!hasFavorites && chosenCategory == FAVORITES_FILTER_KEY) chosenCategory = null
     }
     LaunchedEffect(atCatalogStart, keepSearchVisible, products.size <= 2, wideWindow) {
-        if (atCatalogStart || keepSearchVisible || products.size <= 2) barsTarget.floatValue = 0f
+        if (atCatalogStart || keepSearchVisible || products.size <= 2) {
+            barsTarget.floatValue = 0f
+            motion.reset()
+        }
     }
     val scrolling = gridState.isScrollInProgress
     LaunchedEffect(scrolling) {
@@ -294,6 +299,7 @@ internal fun OnlineCatalogScreen(
     LaunchedEffect(filters) {
         if (filters != appliedFilters) {
             barsTarget.floatValue = 0f
+            motion.reset()
             gridState.scrollToItem(0)
             appliedFilters = filters
         }
@@ -307,6 +313,7 @@ internal fun OnlineCatalogScreen(
         selectedYear = null
         availableOnly = false
         barsTarget.floatValue = 0f
+        motion.reset()
         scope.launch {
             if (!hasFilters) gridState.scrollToItem(0)
             categoryRowState.scrollToItem(0)
@@ -338,6 +345,8 @@ internal fun OnlineCatalogScreen(
         )
     }
     val largeText = density.fontScale > 1.4f
+    val ownerFabExpanded by remember { derivedStateOf { gridState.firstVisibleItemIndex == 0 && gridState.firstVisibleItemScrollOffset < 120 } }
+    Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
         OnlineCatalogSlidingBar(
             barsProgress,
@@ -397,7 +406,8 @@ internal fun OnlineCatalogScreen(
             state = gridState,
             modifier = Modifier.weight(1f).widthIn(max = 1240.dp).fillMaxWidth().nestedScroll(catalogScroll),
             contentPadding = PaddingValues(
-                start = 16.dp, end = 16.dp, top = if (workshop || shortLandscape) 8.dp else 14.dp, bottom = 16.dp
+                start = 16.dp, end = 16.dp, top = if (workshop || shortLandscape) 8.dp else 14.dp,
+                bottom = if (workshop) 96.dp else 16.dp
             ),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -423,19 +433,8 @@ internal fun OnlineCatalogScreen(
                     }
                 }
             }
-            if (workshop && !state.hasReferenceCatalog) {
-                item(key = "catalog-create", span = { GridItemSpan(maxLineSpan) }) {
-                    Button(
-                        onClick = { editing = null; showingEditor = true },
-                        enabled = !state.busy,
-                        modifier = if (shortLandscape) Modifier else Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Outlined.Add, contentDescription = null)
-                        Spacer(Modifier.width(6.dp))
-                        Text("Agregar repuesto")
-                    }
-                }
-            } else if (pending) {
+            // El taller agrega repuestos desde el botón flotante de la esquina inferior derecha.
+            if (!workshop && pending) {
                 item(key = "catalog-pending", span = { GridItemSpan(maxLineSpan) }) {
                     OutlinedButton(onClick = onReviewOrder, modifier = Modifier.fillMaxWidth()) {
                         Text("Revisar envío pendiente")
@@ -480,6 +479,16 @@ internal fun OnlineCatalogScreen(
                 )
             }
         }
+    }
+    if (workshop && !state.hasReferenceCatalog) {
+        OwnerAddProductFab(
+            visible = !keyboardVisible && !showingEditor,
+            expanded = ownerFabExpanded,
+            enabled = !state.busy,
+            onClick = { editing = null; showingEditor = true },
+            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 16.dp)
+        )
+    }
     }
 
     OnlineVoiceSearchDialogs(voiceSearch)
@@ -672,6 +681,9 @@ private fun OnlineProductCard(
                 if (!isReference) {
                     OnlineFavoriteButton(product.name, isFavorite, onToggleFavorite, Modifier.align(Alignment.TopEnd))
                 }
+                if (workshop && !isReference) {
+                    OwnerStockBadge(product.stock, Modifier.align(Alignment.TopStart).padding(6.dp))
+                }
                 if (!isReference && product.currentPriceCop < product.priceCop) {
                     Surface(
                         modifier = Modifier.align(Alignment.BottomStart).padding(6.dp),
@@ -700,7 +712,7 @@ private fun OnlineProductCard(
                     Text(product.category, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
                 }
                 OnlineProductPrice(product)
-                CatalogAvailability(product.stock, isReference)
+                if (!workshop || isReference) CatalogAvailability(product.stock, isReference)
                 if (!isReference && showRatingLine) {
                     val labelLineHeight = MaterialTheme.typography.labelMedium.lineHeight
                     val ratingLineHeight = maxOf(16.dp, with(LocalDensity.current) { labelLineHeight.toDp() })
@@ -719,19 +731,29 @@ private fun OnlineProductCard(
                 }
                 if (!isReference) {
                     if (workshop) {
-                        OnlineCatalogQuantityControls(
+                        OwnerInventoryStepper(
                             name = product.name,
-                            quantity = product.stock,
+                            stock = product.stock,
                             canAdd = !busy && product.stock < Int.MAX_VALUE,
                             canRemove = !busy && product.stock > 0,
                             onAdd = { onAdjustStock(true) },
-                            onRemove = { onAdjustStock(false) },
-                            isInventory = true
+                            onRemove = { onAdjustStock(false) }
                         )
-                        OutlinedButton(onClick = onEdit, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                        FilledTonalButton(
+                            onClick = onEdit,
+                            enabled = !busy,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
+                            shape = CircleShape,
+                            colors = ButtonDefaults.filledTonalButtonColors(
+                                containerColor = colors.surfaceContainerHighest,
+                                contentColor = colors.primary
+                            ),
+                            border = BorderStroke(1.dp, colors.primary.copy(alpha = .35f)),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
                             Icon(Icons.Outlined.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Editar")
+                            Spacer(Modifier.width(6.dp))
+                            Text("Editar", fontWeight = FontWeight.SemiBold)
                         }
                     } else {
                         OnlineCatalogCartControls(product, quantity, enabled = !busy, onAdd = onAdd, onRemove = onRemove)

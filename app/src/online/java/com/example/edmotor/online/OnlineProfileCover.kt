@@ -1,6 +1,7 @@
 package com.example.edmotor.online
 
 import android.graphics.BitmapFactory
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -14,6 +15,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.PhotoCamera
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -49,6 +53,8 @@ internal fun OnlineProfileCover(
     birthday: Boolean = false,
     avatarContentDescription: String? = null,
     cover: ByteArray? = null,
+    onAvatarClick: (() -> Unit)? = null,
+    avatarActionLabel: String = "Cambiar foto de perfil",
     content: (@Composable ColumnScope.() -> Unit)? = null
 ) {
     val colors = MaterialTheme.colorScheme
@@ -81,6 +87,25 @@ internal fun OnlineProfileCover(
                         ),
                         birthday = birthday
                     )
+                    if (onAvatarClick != null) {
+                        // Botón de cámara sobre la foto, como en las apps comerciales.
+                        Surface(
+                            onClick = onAvatarClick,
+                            shape = CircleShape,
+                            color = colors.primary,
+                            contentColor = colors.onPrimary,
+                            border = BorderStroke(3.dp, panelColor),
+                            shadowElevation = 4.dp,
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .size(36.dp)
+                                .semantics { contentDescription = avatarActionLabel }
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(Icons.Outlined.PhotoCamera, contentDescription = null, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    }
                 }
             }
             Column(

@@ -29,9 +29,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.ShoppingCart
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -258,7 +255,8 @@ private fun OnlineWorkspace(
         )
     }
     val density = LocalDensity.current
-    val navigationMotion = remember(density) {
+    // Un control de movimiento nuevo por pantalla, para no heredar el bloqueo de fin de contenido.
+    val navigationMotion = remember(density, catalogBarsTarget) {
         with(density) { OnlineCatalogScrollMotion(travelPx = 108.dp.toPx(), flingVelocityPx = 360.dp.toPx()) }
     }
     // Fuera del catálogo, la barra de navegación se oculta al bajar y reaparece al subir.
@@ -410,6 +408,13 @@ private fun OnlineWorkspace(
     val pendingOrders = if (workshop) state.orders.count { it.status == "PENDING" } else 0
     val pendingAppointments = if (workshop) state.appointments.count { it.status == "PENDING" } else 0
     val ownerStatistics = workshop && sessionResolved
+    // El botón flotante del carrito solo aparece cuando hay algo agregado y no
+    // estorba en las pantallas que ya son del carrito, la compra o el detalle.
+    val showCartFab = !workshop && cartCount > 0 && !keyboardVisible && !waitingForSession &&
+        activeRoute != Routes.CAR && activeRoute != CHECKOUT_ROUTE &&
+        activeRoute != PURCHASE_RECEIPT_ROUTE && !inProductDetail &&
+        // En Mi Garaje el carrito está dentro del botón "+" para no tener dos botones en la esquina.
+        !(activeRoute == Routes.PROFILE && user != null)
     BackHandler(enabled = !keyboardVisible && (showingAccess || activeRoute != Routes.HOME)) {
         if (!showingAccess || !state.busy) {
             if (showingAccess) vm.clearMessage()
@@ -509,25 +514,9 @@ private fun OnlineWorkspace(
                         }
                     },
                     actions = {
-                        if (!workshop) {
-                            IconButton(onClick = ::returnToCart) {
-                                BadgedBox(badge = {
-                                    if (cartCount > 0) Badge(
-                                        containerColor = colors.primary,
-                                        contentColor = colors.onPrimary
-                                    ) { Text(if (cartCount > 99) "99+" else cartCount.toString()) }
-                                }) {
-                                    Icon(
-                                        Icons.Outlined.ShoppingCart,
-                                        when (cartCount) {
-                                            0L -> "Carrito"
-                                            1L -> "Carrito, 1 unidad"
-                                            else -> "Carrito, $cartCount unidades"
-                                        }
-                                    )
-                                }
-                            }
-                        } else {
+                        // El carrito ya no va en la barra superior: ahora es el
+                        // botón redondo flotante (OnlineCartFab) de la esquina inferior derecha.
+                        if (workshop) {
                             IconButton(
                                 onClick = { if (statisticsVisible) vm.refreshStatistics() else vm.refresh() },
                                 enabled = !state.busy
@@ -574,6 +563,13 @@ private fun OnlineWorkspace(
                     content = navigationBar
                 )
             }
+        },
+        floatingActionButton = {
+            OnlineCartFab(
+                visible = showCartFab,
+                cartCount = cartCount,
+                onClick = ::returnToCart
+            )
         },
         snackbarHost = { SnackbarHost(snackbars) }
     ) { insets ->
@@ -644,10 +640,22 @@ private fun OnlineWorkspace(
                                 },
                                 onRetry = vm::refreshAccountProfile,
                                 onGarage = { selectTab(Routes.PROFILE) },
-                                onOrders = if (client) ({ openRoute(Routes.ORDER_MANAGEMENT) }) else null,
+                                onOrders = if (client || workshop) ({ openRoute(Routes.ORDER_MANAGEMENT) }) else null,
                                 onRefresh = if (client && !state.busy) ({ vm.refresh(); vm.refreshAccountProfile() }) else null,
                                 onChooseCover = if (workshop) ({ pickProfilePhoto(cover = true) }) else null,
-                                onRemoveCover = if (workshop) vm::removeAccountCover else null
+                                onRemoveCover = if (workshop) vm::removeAccountCover else null,
+                                // Resumen del cliente: tarjetas con sus vehículos, compras y citas.
+                                vehicleCount = if (client) state.vehicles.count { it.clientId == user?.id } else null,
+                                orderCount = if (client || workshop) state.orders.size else null,
+                                appointmentCount = when {
+                                    client -> state.appointments.count { it.clientId == user?.id }
+                                    workshop -> state.appointments.size
+                                    else -> null
+                                },
+                                onAppointments = if (client || workshop) ({ selectTab(Routes.APPOINTMENTS) }) else null,
+                                // Resumen del dueño: repuestos del inventario, pedidos y citas del taller.
+                                productCount = if (workshop) state.products.count { it.id > 0 } else null,
+                                onInventory = if (workshop) ({ selectTab(Routes.HOME) }) else null
                             )
                         }
                         if (user == null) {
@@ -688,7 +696,10 @@ private fun OnlineWorkspace(
                             )
                             openRoute(Routes.APPOINTMENTS)
                         },
-                        onOpenOrders = { openRoute(Routes.ORDER_MANAGEMENT) }
+                        onOpenOrders = { openRoute(Routes.ORDER_MANAGEMENT) },
+                        cartCount = cartCount,
+                        onOpenCart = ::returnToCart,
+                        onScheduleAppointment = { selectTab(Routes.APPOINTMENTS) }
                     )
                     Routes.APPOINTMENTS -> if (user == null) {
                         GuestAppointmentsScreen(onAuthenticate = { openAccess(AccessEntry.APPOINTMENTS) })

@@ -21,15 +21,23 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.DirectionsCar
+import androidx.compose.material.icons.outlined.EventAvailable
 import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.ShoppingBag
+import androidx.compose.material.icons.outlined.ShoppingCart
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -61,6 +69,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.edmotor.model.AppointmentStatus
+import com.example.edmotor.model.OrderStatus
 import com.example.edmotor.ui.components.EdMotorBottomSheet
 import com.example.edmotor.ui.screens.GarageEmptyState
 import com.example.edmotor.ui.screens.GarageHeader
@@ -77,7 +86,10 @@ internal fun OnlineGarageScreen(
     mileageRequest: String?,
     onMileageRequestHandled: () -> Unit,
     onOpenAppointment: (OnlineAppointment) -> Unit,
-    onOpenOrders: () -> Unit
+    onOpenOrders: () -> Unit,
+    cartCount: Long = 0,
+    onOpenCart: () -> Unit = {},
+    onScheduleAppointment: () -> Unit = {}
 ) {
     val user = state.user ?: return
     val isWorkshop = user.role == "WORKSHOP"
@@ -153,15 +165,29 @@ internal fun OnlineGarageScreen(
 
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(Modifier.widthIn(max = 1040.dp).fillMaxSize()) {
-            GarageHeader(
-                profileName = user.displayName,
-                onLogout = { vm.logout() },
-                title = if (isWorkshop) "Taller" else "Mi garaje"
-            )
+            if (isWorkshop) {
+                OwnerWorkshopHeader(
+                    title = "Taller ${user.displayName}".trim(),
+                    subtitle = "Clientes, vehículos y mantenimientos en un solo lugar",
+                    stats = listOf(
+                        clientsAndVehicles.size.toString() to (if (clientsAndVehicles.size == 1) "Cliente" else "Clientes"),
+                        visibleVehicles.size.toString() to (if (visibleVehicles.size == 1) "Vehículo" else "Vehículos"),
+                        state.maintenance.size.toString() to (if (state.maintenance.size == 1) "Servicio" else "Servicios")
+                    ),
+                    icon = Icons.Outlined.Build
+                )
+            } else {
+                GarageHeader(
+                    profileName = user.displayName,
+                    onLogout = { vm.logout() },
+                    title = "Mi garaje"
+                )
+            }
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(minSize = 280.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)),
                 modifier = Modifier.weight(1f).fillMaxWidth().fadingScrollEdges(top = 14.dp, bottom = 20.dp),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                // Espacio extra abajo para que el botón "+" no tape el último vehículo.
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 100.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
                 horizontalArrangement = Arrangement.spacedBy(14.dp)
             ) {
@@ -226,34 +252,6 @@ internal fun OnlineGarageScreen(
                         }
                     }
                 }
-                item(key = "controls", span = { GridItemSpan(maxLineSpan) }) {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        if (!isWorkshop) {
-                            Button(
-                                onClick = {
-                                    submittedVehicle = false
-                                    showVehicleForm = true
-                                },
-                                enabled = !state.busy,
-                                modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
-                                shape = MaterialTheme.shapes.medium
-                            ) {
-                                Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Text("Registrar mi vehículo", modifier = Modifier.padding(start = 6.dp))
-                            }
-                        }
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(onClick = onOpenOrders, shape = MaterialTheme.shapes.medium) {
-                                Icon(Icons.Outlined.ShoppingBag, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Text(if (isWorkshop) "Pedidos" else "Mis compras", modifier = Modifier.padding(start = 6.dp))
-                            }
-                            TextButton(onClick = { vm.refresh() }, enabled = !state.busy) {
-                                Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Text("Actualizar", modifier = Modifier.padding(start = 6.dp))
-                            }
-                        }
-                    }
-                }
                 item(key = "heading", span = { GridItemSpan(maxLineSpan) }) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -266,7 +264,7 @@ internal fun OnlineGarageScreen(
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold
                         )
-                        if (visibleVehicles.isNotEmpty()) {
+                        if (!isWorkshop && visibleVehicles.isNotEmpty()) {
                             Surface(
                                 shape = MaterialTheme.shapes.small,
                                 color = colors.surfaceContainerHigh,
@@ -295,13 +293,7 @@ internal fun OnlineGarageScreen(
                     clientsAndVehicles.forEach { vehicles ->
                         val clientVehicle = vehicles.first()
                         item(key = "client_${clientVehicle.clientId}", span = { GridItemSpan(maxLineSpan) }) {
-                            Text(
-                                clientVehicle.clientName.ifBlank { "Cliente" },
-                                modifier = Modifier.padding(top = 4.dp).semantics { heading() },
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = colors.onSurface
-                            )
+                            OwnerClientHeader(clientVehicle.clientName.ifBlank { "Cliente" }, vehicles.size)
                         }
                         items(vehicles, key = { it.id }) { vehicle ->
                             OnlineVehicleCard(
@@ -329,6 +321,45 @@ internal fun OnlineGarageScreen(
                     }
                 }
             }
+        }
+        if (isWorkshop) {
+            val pendingOrders = state.orders.count { it.status == OrderStatus.PENDING }.toLong()
+            val pendingAppointments = state.appointments.count { it.status == AppointmentStatus.PENDING }.toLong()
+            GarageSpeedDial(
+                actions = listOf(
+                    GarageDialAction("Actualizar", Icons.Outlined.Refresh, enabled = !state.busy) { vm.refresh() },
+                    GarageDialAction("Ver pedidos", Icons.Outlined.ShoppingBag, badge = pendingOrders, onClick = onOpenOrders),
+                    GarageDialAction(
+                        "Ver citas",
+                        Icons.Outlined.EventAvailable,
+                        badge = pendingAppointments,
+                        highlighted = true,
+                        onClick = onScheduleAppointment
+                    )
+                )
+            )
+        } else {
+            GarageSpeedDial(
+                actions = buildList {
+                    add(GarageDialAction("Actualizar", Icons.Outlined.Refresh, enabled = !state.busy) { vm.refresh() })
+                    if (cartCount > 0) {
+                        add(GarageDialAction("Ver carrito", Icons.Outlined.ShoppingCart, badge = cartCount, onClick = onOpenCart))
+                    }
+                    add(GarageDialAction("Mis compras", Icons.Outlined.ShoppingBag, onClick = onOpenOrders))
+                    add(GarageDialAction("Agendar cita", Icons.Outlined.EventAvailable, onClick = onScheduleAppointment))
+                    add(
+                        GarageDialAction(
+                            "Registrar vehículo",
+                            Icons.Outlined.DirectionsCar,
+                            highlighted = true,
+                            enabled = !state.busy
+                        ) {
+                            submittedVehicle = false
+                            showVehicleForm = true
+                        }
+                    )
+                }
+            )
         }
     }
 
@@ -450,26 +481,60 @@ private fun OnlineVehicleCard(
                         color = colors.onSurfaceVariant
                     )
                 }
-            }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (onRegisterMaintenance != null) {
-                    Button(onClick = onRegisterMaintenance, enabled = registerEnabled, shape = MaterialTheme.shapes.medium) {
-                        Text("Registrar mantenimiento", textAlign = TextAlign.Center)
+                if (onDelete != null) {
+                    // Las acciones poco frecuentes o destructivas van en el menú de tres puntos.
+                    var menuOpen by remember { mutableStateOf(false) }
+                    Box {
+                        IconButton(onClick = { menuOpen = true }) {
+                            Icon(
+                                Icons.Outlined.MoreVert,
+                                contentDescription = "Más opciones de ${vehicle.brand} ${vehicle.model}"
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = menuOpen,
+                            onDismissRequest = { menuOpen = false },
+                            shape = MaterialTheme.shapes.large,
+                            containerColor = colors.surfaceContainerHigh
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Ver historial de mantenimiento") },
+                                leadingIcon = { Icon(Icons.Outlined.History, contentDescription = null) },
+                                onClick = {
+                                    menuOpen = false
+                                    onOpenHistory()
+                                }
+                            )
+                            HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.6f))
+                            DropdownMenuItem(
+                                text = { Text("Eliminar vehículo", color = colors.error) },
+                                leadingIcon = {
+                                    Icon(Icons.Outlined.DeleteOutline, contentDescription = null, tint = colors.error)
+                                },
+                                onClick = {
+                                    menuOpen = false
+                                    onDelete()
+                                }
+                            )
+                        }
                     }
                 }
-                TextButton(onClick = onOpenHistory) {
-                    Icon(Icons.Outlined.History, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Text(
-                        "Abrir historial de mantenimiento",
-                        modifier = Modifier.padding(start = 6.dp),
-                        textAlign = TextAlign.Center
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (onRegisterMaintenance != null) {
+                    GarageActionButton(
+                        text = "Registrar mantenimiento",
+                        icon = Icons.Outlined.Build,
+                        onClick = onRegisterMaintenance,
+                        enabled = registerEnabled,
+                        style = GarageButtonStyle.PRIMARY
                     )
                 }
-            }
-            if (onDelete != null) {
-                TextButton(onClick = onDelete, modifier = Modifier.align(Alignment.End)) {
-                    Text("Eliminar vehículo", color = colors.error)
-                }
+                GarageActionButton(
+                    text = "Abrir historial de mantenimiento",
+                    icon = Icons.Outlined.History,
+                    onClick = onOpenHistory
+                )
             }
             mileage()
         }

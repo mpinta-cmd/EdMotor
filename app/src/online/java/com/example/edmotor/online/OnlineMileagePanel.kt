@@ -2,18 +2,22 @@ package com.example.edmotor.online
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.LocationOff
+import androidx.compose.material.icons.outlined.MyLocation
+import androidx.compose.material.icons.outlined.NotificationsActive
+import androidx.compose.material.icons.outlined.NotificationsOff
+import androidx.compose.material.icons.outlined.OilBarrel
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -102,20 +106,27 @@ internal fun OnlineMileageCard(
             if (canEdit) MileageReading("Estimación GPS", estimatedMileageKm, Modifier.weight(1f))
         }
         if (canEdit) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                TextButton(onClick = onConfirmMileage, enabled = !isBusy) {
-                    Text("Confirmar kilometraje")
-                }
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                GarageActionButton(
+                    text = "Confirmar kilometraje",
+                    icon = Icons.Outlined.Speed,
+                    onClick = onConfirmMileage,
+                    enabled = !isBusy,
+                    style = GarageButtonStyle.PRIMARY
+                )
                 when (tracking) {
-                    OnlineMileageTrackingStatus.INACTIVE, OnlineMileageTrackingStatus.OTHER_VEHICLE -> OutlinedButton(
+                    OnlineMileageTrackingStatus.INACTIVE, OnlineMileageTrackingStatus.OTHER_VEHICLE -> GarageActionButton(
+                        text = if (tracking == OnlineMileageTrackingStatus.OTHER_VEHICLE) "Usar GPS en este vehículo" else "Activar GPS automático",
+                        icon = Icons.Outlined.MyLocation,
                         onClick = { explainingGps = true },
                         enabled = !isBusy && confirmedMileageKm != null
-                    ) {
-                        Text(if (tracking == OnlineMileageTrackingStatus.OTHER_VEHICLE) "Usar GPS en este vehículo" else "Activar GPS automático")
-                    }
-                    OnlineMileageTrackingStatus.TRACKING, OnlineMileageTrackingStatus.PAUSED -> OutlinedButton(onClick = onStopTracking) {
-                        Text("Desactivar GPS automático")
-                    }
+                    )
+                    OnlineMileageTrackingStatus.TRACKING, OnlineMileageTrackingStatus.PAUSED -> GarageActionButton(
+                        text = "Desactivar GPS automático",
+                        icon = Icons.Outlined.LocationOff,
+                        onClick = onStopTracking,
+                        style = GarageButtonStyle.NEUTRAL
+                    )
                 }
             }
             val trackingHint = when (tracking) {
@@ -146,20 +157,27 @@ internal fun OnlineMileageCard(
                     }
                 }
                 if (canEdit) {
-                    TextButton(onClick = { onEditBaseline(kind) }, enabled = !isBusy) {
-                        Text(
-                            when (kind) {
-                                PreventiveService.OIL -> "Registrar último cambio de aceite"
-                                PreventiveService.TIMING_BELT -> "Registrar último cambio de correa"
-                            }
-                        )
-                    }
+                    GarageActionButton(
+                        text = when (kind) {
+                            PreventiveService.OIL -> "Registrar último cambio de aceite"
+                            PreventiveService.TIMING_BELT -> "Registrar último cambio de correa"
+                        },
+                        icon = when (kind) {
+                            PreventiveService.OIL -> Icons.Outlined.OilBarrel
+                            PreventiveService.TIMING_BELT -> Icons.Outlined.Settings
+                        },
+                        onClick = { onEditBaseline(kind) },
+                        enabled = !isBusy
+                    )
                 }
             }
             if (canEdit && (notificationsEnabled || reminders.any { it.nextMileageKm != null })) {
-                TextButton(onClick = onToggleNotifications) {
-                    Text(if (notificationsEnabled) "Desactivar avisos del teléfono" else "Activar avisos del teléfono")
-                }
+                GarageActionButton(
+                    text = if (notificationsEnabled) "Desactivar avisos del teléfono" else "Activar avisos del teléfono",
+                    icon = if (notificationsEnabled) Icons.Outlined.NotificationsOff else Icons.Outlined.NotificationsActive,
+                    onClick = onToggleNotifications,
+                    style = if (notificationsEnabled) GarageButtonStyle.NEUTRAL else GarageButtonStyle.TONAL
+                )
             }
         }
     }

@@ -33,6 +33,16 @@ import androidx.compose.material.icons.outlined.EventAvailable
 import androidx.compose.material.icons.outlined.Phone
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.Button
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.EditCalendar
+import androidx.compose.material.icons.outlined.EventBusy
+import androidx.compose.material.icons.outlined.TaskAlt
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -55,6 +65,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
@@ -745,11 +758,54 @@ private fun AppointmentCard(
                 EdMotorStatus(statusLabel, statusTone)
             }
             if (isWorkshop) {
-                Text(
-                    appointment.clientName.ifBlank { "Cliente" },
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
+                val clientName = appointment.clientName.ifBlank { "Cliente" }
+                val openProfile = onOpenCustomerContact
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .then(
+                            if (openProfile != null) {
+                                Modifier.clickable(onClickLabel = "Ver perfil del cliente", role = Role.Button) { openProfile() }
+                            } else {
+                                Modifier
+                            }
+                        )
+                        .padding(vertical = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        modifier = Modifier.size(34.dp),
+                        shape = CircleShape,
+                        color = colors.primary,
+                        contentColor = colors.onPrimary
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                clientName.split(" ").filter { it.isNotBlank() }.take(2)
+                                    .joinToString("") { it.first().uppercase() },
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                    Text(
+                        clientName,
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    if (openProfile != null) {
+                        Text("Ver perfil", style = MaterialTheme.typography.labelMedium, color = colors.primary)
+                        Icon(
+                            Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                            tint = colors.primary
+                        )
+                    }
+                }
             }
             Surface(
                 modifier = Modifier.fillMaxWidth(),
@@ -773,7 +829,15 @@ private fun AppointmentCard(
             }
 
             if (isWorkshop && onOpenCustomerContact != null) {
-                TextButton(onClick = onOpenCustomerContact) {
+                FilledTonalButton(
+                    onClick = onOpenCustomerContact,
+                    shape = CircleShape,
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = colors.surfaceContainerHighest,
+                        contentColor = colors.primary
+                    ),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                ) {
                     Icon(Icons.Outlined.Phone, contentDescription = null, modifier = Modifier.size(18.dp))
                     Text("Contacto del cliente", modifier = Modifier.padding(start = 7.dp))
                 }
@@ -782,19 +846,72 @@ private fun AppointmentCard(
             if (appointment.canBeChanged()) {
                 HorizontalDivider(color = colors.outlineVariant)
                 val requiresReview = showsReview && appointment.status == AppointmentStatus.PENDING
-                val actionShape = MaterialTheme.shapes.small
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                val actionShape = RoundedCornerShape(14.dp)
+                val actionHeight = Modifier.heightIn(min = 48.dp)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (isWorkshop && appointment.status == AppointmentStatus.CONFIRMED) {
-                        Button(onClick = onFinish, enabled = canManage, shape = actionShape) { Text("Terminar cita") }
+                        Button(
+                            onClick = onFinish,
+                            enabled = canManage,
+                            shape = actionShape,
+                            modifier = actionHeight.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Outlined.TaskAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Text("Terminar cita", modifier = Modifier.padding(start = 8.dp), fontWeight = FontWeight.SemiBold)
+                        }
                     }
                     if (requiresReview) {
-                        Button(onClick = onAccept, enabled = canManage, shape = actionShape) { Text("Confirmar") }
-                        OutlinedButton(onClick = onReject, enabled = canManage, shape = actionShape) { Text("Rechazar") }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = onAccept,
+                                enabled = canManage,
+                                shape = actionShape,
+                                modifier = actionHeight.weight(1f),
+                                contentPadding = PaddingValues(horizontal = 10.dp)
+                            ) {
+                                Icon(Icons.Outlined.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Text("Confirmar", modifier = Modifier.padding(start = 6.dp), fontWeight = FontWeight.SemiBold)
+                            }
+                            OutlinedButton(
+                                onClick = onReject,
+                                enabled = canManage,
+                                shape = actionShape,
+                                modifier = actionHeight.weight(1f),
+                                border = BorderStroke(1.dp, colors.error.copy(alpha = if (canManage) .8f else .3f)),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.error),
+                                contentPadding = PaddingValues(horizontal = 10.dp)
+                            ) {
+                                Icon(Icons.Outlined.Close, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Text("Rechazar", modifier = Modifier.padding(start = 6.dp), fontWeight = FontWeight.SemiBold)
+                            }
+                        }
                     }
-                    OutlinedButton(onClick = onReschedule, enabled = canManage, shape = actionShape) {
-                        Text(if (requiresReview) "Ajustar fecha y hora" else "Reagendar")
+                    FilledTonalButton(
+                        onClick = onReschedule,
+                        enabled = canManage,
+                        shape = actionShape,
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = colors.surfaceContainerHighest,
+                            contentColor = colors.primary
+                        ),
+                        border = BorderStroke(1.dp, colors.primary.copy(alpha = .35f)),
+                        modifier = actionHeight.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Outlined.EditCalendar, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Text(
+                            if (requiresReview) "Ajustar fecha y hora" else "Reagendar",
+                            modifier = Modifier.padding(start = 8.dp)
+                        )
                     }
-                    TextButton(onClick = onCancel, enabled = canManage) { Text("Cancelar cita") }
+                    TextButton(
+                        onClick = onCancel,
+                        enabled = canManage,
+                        modifier = Modifier.align(Alignment.CenterHorizontally),
+                        colors = ButtonDefaults.textButtonColors(contentColor = colors.error)
+                    ) {
+                        Icon(Icons.Outlined.EventBusy, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Text("Cancelar cita", modifier = Modifier.padding(start = 6.dp))
+                    }
                 }
             }
 

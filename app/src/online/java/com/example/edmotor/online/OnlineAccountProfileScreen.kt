@@ -2,6 +2,14 @@ package com.example.edmotor.online
 
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.Build
+import androidx.compose.material.icons.outlined.Inventory2
+import androidx.compose.material.icons.outlined.Storefront
+import androidx.compose.material.icons.outlined.Verified
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -107,7 +115,13 @@ internal fun OnlineAccountProfileScreen(
     onOrders: (() -> Unit)? = null,
     onRefresh: (() -> Unit)? = null,
     onChooseCover: (() -> Unit)? = null,
-    onRemoveCover: (() -> Unit)? = null
+    onRemoveCover: (() -> Unit)? = null,
+    vehicleCount: Int? = null,
+    orderCount: Int? = null,
+    appointmentCount: Int? = null,
+    onAppointments: (() -> Unit)? = null,
+    productCount: Int? = null,
+    onInventory: (() -> Unit)? = null
 ) {
     if (user == null) {
         OnlineProfileLayout(overview = { GuestProfileCard(onSignIn = onSignIn, onRegister = onRegister) })
@@ -118,6 +132,23 @@ internal fun OnlineAccountProfileScreen(
         modifier = Modifier.imePadding(),
         overview = {
             AccountProfileHero(user, profile, birthdayGreeting, onChoosePhoto, onRemovePhoto, onChooseCover, onRemoveCover)
+            if (vehicleCount != null) {
+                ProfileStatsRow(
+                    listOf(
+                        ProfileStat("Vehículos", vehicleCount, Icons.Outlined.DirectionsCar, onGarage),
+                        ProfileStat("Compras", orderCount ?: 0, Icons.Outlined.ShoppingBag, onOrders),
+                        ProfileStat("Citas", appointmentCount ?: 0, Icons.Outlined.CalendarMonth, onAppointments)
+                    )
+                )
+            } else if (productCount != null) {
+                ProfileStatsRow(
+                    listOf(
+                        ProfileStat("Repuestos", productCount, Icons.Outlined.Inventory2, onInventory),
+                        ProfileStat("Pedidos", orderCount ?: 0, Icons.Outlined.ShoppingBag, onOrders),
+                        ProfileStat("Citas", appointmentCount ?: 0, Icons.Outlined.CalendarMonth, onAppointments)
+                    )
+                )
+            }
         },
         details = {
             if (profile.loading || profile.saving) {
@@ -156,6 +187,13 @@ internal fun OnlineAccountProfileScreen(
             }
 
             val colors = MaterialTheme.colorScheme
+            val showStats = vehicleCount != null || productCount != null
+            Text(
+                if (showStats) "Ajustes de la cuenta" else "Accesos",
+                modifier = Modifier.padding(start = 4.dp, top = 4.dp).semantics { heading() },
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = MaterialTheme.shapes.large,
@@ -163,8 +201,13 @@ internal fun OnlineAccountProfileScreen(
                 border = BorderStroke(1.dp, colors.outlineVariant)
             ) {
                 Column(Modifier.padding(4.dp)) {
-                    onGarage?.let { ProfileAction("Mi Garaje", Icons.Outlined.DirectionsCar, it) }
-                    onOrders?.let { ProfileAction("Mis pedidos", Icons.Outlined.ShoppingBag, it) }
+                    // El cliente ya llega a Mi Garaje y a sus compras desde las tarjetas de arriba.
+                    if (!showStats) {
+                        onGarage?.let { ProfileAction("Mi Garaje", Icons.Outlined.DirectionsCar, it) }
+                        onOrders?.let { ProfileAction("Mis pedidos", Icons.Outlined.ShoppingBag, it) }
+                    } else if (productCount != null) {
+                        onGarage?.let { ProfileAction("Panel del taller", Icons.Outlined.Build, it) }
+                    }
                     ProfileAction("Notificaciones", Icons.Outlined.Notifications, onNotifications)
                     onInventoryProtection?.let {
                         ProfileAction("Huella para Inventario", Icons.Outlined.Fingerprint, it)
@@ -173,15 +216,20 @@ internal fun OnlineAccountProfileScreen(
                 }
             }
             onSignOut?.let {
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = MaterialTheme.shapes.large,
-                    color = colors.surfaceContainerLow,
-                    border = BorderStroke(1.dp, colors.outlineVariant)
+                OutlinedButton(
+                    onClick = it,
+                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 52.dp),
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.dp, colors.error.copy(alpha = 0.7f)),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.error)
                 ) {
-                    Column(Modifier.padding(4.dp)) {
-                        ProfileAction("Cerrar sesión", Icons.AutoMirrored.Outlined.Logout, it, destructive = true)
-                    }
+                    Icon(Icons.AutoMirrored.Outlined.Logout, contentDescription = null, modifier = Modifier.size(20.dp))
+                    Text(
+                        "Cerrar sesión",
+                        modifier = Modifier.padding(start = 10.dp),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
                 }
             }
         }
@@ -247,14 +295,19 @@ private fun AccountProfileHero(
 ) {
     val colors = MaterialTheme.colorScheme
     val isWorkshop = user.role == UserRole.WORKSHOP.name
+    val hasPhoto = profile.data?.avatarVersion != null
+    val canChooseImage = profile.data != null && !profile.saving
     OnlineProfileCover(
         displayName = user.displayName,
         avatar = profile.avatar,
-        subtitle = if (isWorkshop) "Dueño del taller" else "Cliente",
+        subtitle = null,
         birthday = birthdayGreeting,
         avatarContentDescription = "Foto de perfil",
-        cover = profile.cover.takeIf { isWorkshop }
+        cover = profile.cover.takeIf { isWorkshop },
+        onAvatarClick = onChoosePhoto.takeIf { canChooseImage },
+        avatarActionLabel = if (hasPhoto) "Cambiar foto de perfil" else "Elegir foto de perfil"
     ) {
+        ProfileRoleChip(isWorkshop)
         if (birthdayGreeting) {
             Surface(
                 shape = MaterialTheme.shapes.medium,
@@ -269,17 +322,17 @@ private fun AccountProfileHero(
                 )
             }
         }
-        val hasPhoto = profile.data?.avatarVersion != null
-        val canChooseImage = profile.data != null && !profile.saving
-        ProfileImageActions(
-            icon = Icons.Outlined.PhotoCamera,
-            chooseLabel = if (hasPhoto) "Cambiar foto de perfil" else "Elegir foto de perfil",
-            chooseEnabled = canChooseImage,
-            onChoose = onChoosePhoto,
-            removeLabel = "Quitar foto",
-            removeEnabled = !profile.saving,
-            onRemove = onRemovePhoto.takeIf { hasPhoto }
-        )
+        if (hasPhoto) {
+            TextButton(onClick = onRemovePhoto, enabled = !profile.saving) {
+                Text("Quitar foto", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+            }
+        } else if (canChooseImage) {
+            Text(
+                "Toca la cámara para agregar tu foto",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant
+            )
+        }
         if (isWorkshop && onChooseCover != null) {
             val hasCover = profile.data?.coverVersion != null
             ProfileImageActions(
@@ -298,6 +351,98 @@ private fun AccountProfileHero(
                 textAlign = TextAlign.Center
             )
         }
+    }
+}
+
+@Composable
+private fun ProfileRoleChip(isWorkshop: Boolean) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        shape = CircleShape,
+        color = colors.primary.copy(alpha = 0.14f),
+        contentColor = colors.primary,
+        border = BorderStroke(1.dp, colors.primary.copy(alpha = 0.45f))
+    ) {
+        Row(
+            Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                if (isWorkshop) Icons.Outlined.Storefront else Icons.Outlined.Verified,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp)
+            )
+            Text(
+                if (isWorkshop) "Dueño del taller" else "Cliente EdMotor",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+    }
+}
+
+private data class ProfileStat(
+    val label: String,
+    val value: Int,
+    val icon: ImageVector,
+    val onClick: (() -> Unit)?
+)
+
+@Composable
+private fun ProfileStatsRow(stats: List<ProfileStat>) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        stats.forEach { stat -> ProfileStatTile(stat, Modifier.weight(1f)) }
+    }
+}
+
+@Composable
+private fun ProfileStatTile(stat: ProfileStat, modifier: Modifier) {
+    val colors = MaterialTheme.colorScheme
+    val content: @Composable () -> Unit = {
+        Column(
+            Modifier
+                .background(
+                    Brush.verticalGradient(listOf(colors.primary.copy(alpha = 0.12f), Color.Transparent))
+                )
+                .padding(vertical = 14.dp, horizontal = 8.dp)
+                .fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Box(
+                Modifier.size(38.dp).clip(CircleShape).background(colors.primary.copy(alpha = 0.18f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(stat.icon, contentDescription = null, tint = colors.primary, modifier = Modifier.size(20.dp))
+            }
+            Text(
+                stat.value.toString(),
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.ExtraBold,
+                color = colors.onSurface
+            )
+            Text(stat.label, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+        }
+    }
+    val shape = RoundedCornerShape(20.dp)
+    val border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.7f))
+    val description = "${stat.label}: ${stat.value}"
+    if (stat.onClick != null) {
+        Surface(
+            onClick = stat.onClick,
+            shape = shape,
+            color = colors.surfaceContainerLow,
+            border = border,
+            modifier = modifier.semantics { contentDescription = description }
+        ) { content() }
+    } else {
+        Surface(
+            shape = shape,
+            color = colors.surfaceContainerLow,
+            border = border,
+            modifier = modifier.semantics { contentDescription = description }
+        ) { content() }
     }
 }
 
